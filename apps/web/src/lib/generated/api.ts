@@ -17392,7 +17392,7 @@ export interface components {
             /** @enum {string} */
             processingState: "idle" | "queued" | "processing" | "failed";
             /** @enum {string} */
-            publicationState: "draft" | "published";
+            publicationState: "draft" | "published" | "hidden";
             stagedPageCount: number;
             title: string | null;
             updatedAt: components["schemas"]["Timestamp"];

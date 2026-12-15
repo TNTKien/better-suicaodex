@@ -154,13 +154,16 @@ function publicationLabel(chapter: Chapter) {
   if (chapter.processingState === "queued") return "Đang chờ"
   if (chapter.processingState === "processing") return "Đang xử lý"
   if (chapter.processingState === "failed") return "Xử lý lỗi"
+  if (chapter.publicationState === "hidden") return "Đang ẩn"
+  if (chapter.publicationState !== "draft" && !chapter.isFull)
+    return "Chưa hoàn chỉnh"
   return chapter.publicationState === "draft" ? "Nháp" : "Đã đăng"
 }
 
 function publicationVariant(chapter: Chapter) {
   if (chapter.processingState === "failed") return "destructive" as const
   if (chapter.processingState !== "idle") return "secondary" as const
-  return chapter.publicationState === "draft"
+  return chapter.publicationState !== "published" || !chapter.isFull
     ? ("secondary" as const)
     : ("default" as const)
 }

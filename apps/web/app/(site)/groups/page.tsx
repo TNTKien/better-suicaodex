@@ -1,13 +1,13 @@
 import type { Metadata } from "next"
-import Form from "next/form"
 import { notFound } from "next/navigation"
-import { ArrowRightIcon, SearchIcon, UsersIcon } from "lucide-react"
+import { UsersIcon } from "lucide-react"
 import { Suspense } from "react"
 
 import { PagePagination } from "@/components/page-pagination"
 import { getGroups } from "@/lib/api"
 import { groupsHref, loadGroupsSearchParams } from "@/lib/catalog"
 import { GroupDirectoryItems } from "@/modules/groups/directory-items"
+import { GroupSearch } from "@/modules/groups/search"
 import {
   Empty,
   EmptyDescription,
@@ -15,12 +15,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@workspace/ui/components/empty"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@workspace/ui/components/input-group"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 
 type Props = {
@@ -48,34 +42,6 @@ export async function generateMetadata({
   }
 }
 
-function GroupSearch({ query }: { query: string }) {
-  return (
-    <Form action="/groups">
-      <InputGroup className="h-11">
-        <InputGroupInput
-          aria-label="Tên nhóm dịch"
-          defaultValue={query}
-          maxLength={100}
-          name="q"
-          placeholder="Nhập tên nhóm..."
-        />
-        <InputGroupAddon>
-          <SearchIcon aria-hidden="true" />
-        </InputGroupAddon>
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            aria-label="Tìm kiếm nhóm dịch"
-            size="icon-sm"
-            type="submit"
-          >
-            <ArrowRightIcon aria-hidden="true" />
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-    </Form>
-  )
-}
-
 async function GroupDirectory({ searchParams }: Props) {
   const params = await loadGroupsSearchParams(searchParams)
   const query = normalizeQuery(params.q)
@@ -89,7 +55,7 @@ async function GroupDirectory({ searchParams }: Props) {
 
   return (
     <div className="flex flex-col gap-5">
-      <GroupSearch query={query} />
+      <GroupSearch shallow={false} />
       {result.data.length ? (
         <>
           <GroupDirectoryItems groups={result.data} />

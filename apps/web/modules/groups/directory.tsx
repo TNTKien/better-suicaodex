@@ -1,12 +1,12 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRightIcon, SearchIcon } from "lucide-react"
 import { parseAsInteger, parseAsString, useQueryStates } from "nuqs"
 
 import { PagePagination } from "@/components/page-pagination"
 import { groupDirectoryOptions } from "@/modules/groups/api"
 import { GroupDirectoryItems } from "@/modules/groups/directory-items"
+import { GroupSearch } from "@/modules/groups/search"
 import {
   Alert,
   AlertDescription,
@@ -19,12 +19,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@workspace/ui/components/empty"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@workspace/ui/components/input-group"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 
 export function GroupDiscovery({
@@ -45,38 +39,7 @@ export function GroupDiscovery({
   const groups = useQuery(groupDirectoryOptions(apiBaseUrl, q, page))
   return (
     <section aria-label="Tìm nhóm dịch đã có" className="flex flex-col gap-5">
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          const value = String(new FormData(event.currentTarget).get("q") ?? "")
-            .trim()
-            .slice(0, 100)
-          void setFilters({ q: value, page: 1 })
-        }}
-      >
-        <InputGroup className="h-11">
-          <InputGroupInput
-            key={q}
-            aria-label="Tên nhóm dịch"
-            name="q"
-            defaultValue={q}
-            maxLength={100}
-            placeholder="Nhập tên nhóm..."
-          />
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              aria-label="Tìm kiếm nhóm dịch"
-              size="icon-sm"
-              type="submit"
-            >
-              <ArrowRightIcon aria-hidden="true" />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
-      </form>
+      <GroupSearch />
       {groups.isPending ? (
         <div
           aria-label="Đang tải danh sách nhóm dịch"

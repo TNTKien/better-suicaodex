@@ -104,7 +104,7 @@ export const ChapterManagementSummarySchema = z
     number: z.string().nullable(),
     title: z.string().nullable(),
     language: z.string(),
-    publicationState: z.enum(["draft", "published"]),
+    publicationState: z.enum(["draft", "published", "hidden"]),
     moderationHiddenAt: TimestampSchema.nullable(),
     moderationReason: z.string().nullable(),
     processingState: ProcessingStateSchema,

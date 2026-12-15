@@ -11,6 +11,7 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
 import { randomUUID } from "node:crypto"
 import { fileURLToPath } from "node:url"
+import { v7 as uuidv7 } from "uuid"
 
 import { createApp } from "../../src/app"
 import {
@@ -560,6 +561,152 @@ describe.serial("Phase 9A content moderation", () => {
         .delete(moderationAction)
         .where(eq(moderationAction.targetId, id))
       await runtime.database.delete(chapter).where(eq(chapter.id, id))
+    }
+  })
+
+  test.each([
+    { publicationState: "published" as const, isFull: false },
+    { publicationState: "hidden" as const, isFull: false },
+    { publicationState: "hidden" as const, isFull: true },
+  ])("admin manages hidden or incomplete chapters with state %j", async (state) => {
+    const id = uuidv7()
+    const parentId = uuidv7()
+    const creditedGroupId = uuidv7()
+    const adminPath = `/v1/admin/chapters/${id}`
+    const groupRoot = `/v1/contribution/groups/${groupId}/manga/${parentId}/chapters`
+    await runtime.database.insert(organization).values({
+      id: creditedGroupId,
+      name: "Additional chapter credit",
+      slug: `chapter-credit-${creditedGroupId}`,
+      createdAt: new Date(),
+    })
+    await runtime.database.insert(manga).values({
+      id: parentId,
+      ownerGroupId: groupId,
+      title: "Hidden chapter management",
+      slug: `hidden-chapter-${parentId}`,
+      searchTitle: "hidden chapter management",
+      originalLanguage: "ja",
+      status: "ongoing",
+      contentRating: "safe",
+      publicationState: "hidden",
+      moderationHiddenAt: new Date(),
+    })
+    await runtime.database.insert(mangaGroup).values([
+      { mangaId: parentId, groupId },
+      { mangaId: parentId, groupId: creditedGroupId },
+    ])
+    await runtime.database.insert(chapter).values({
+      id,
+      mangaId: parentId,
+      ownerGroupId: groupId,
+      number: "293",
+      language: "vi",
+      pageCount: 19,
+      availablePageCount: 19,
+      publishedAt: new Date(),
+      ...state,
+    })
+    await runtime.database.insert(chapterGroup).values([
+      { chapterId: id, groupId },
+      { chapterId: id, groupId: creditedGroupId },
+    ])
+    try {
+      expect((await request(owner, adminPath)).status).toBe(403)
+      expect((await request(undefined, adminPath)).status).toBe(401)
+      expect((await request(admin, `/v1/admin/manga/${parentId}`)).status).toBe(
+        200
+      )
+      const listed = await request(
+        admin,
+        `/v1/admin/manga/${parentId}/chapters`
+      )
+      expect(listed.status).toBe(200)
+      expect((await listed.json()).data).toEqual([
+        expect.objectContaining({ id, ...state }),
+      ])
+      for (const path of [adminPath, `${groupRoot}/${id}`]) {
+        const detail = await request(admin, path)
+        expect(detail.status).toBe(200)
+        expect((await detail.json()).data).toMatchObject({ id, ...state })
+      }
+      expect(
+        (await (await request(admin, groupRoot)).json()).data
+      ).toHaveLength(1)
+      const input = {
+        expectedVersion: 1,
+        number: "293",
+        title: "Admin edited chapter",
+        language: "vi",
+        volumeNumber: null,
+      }
+      if (state.publicationState === "hidden") {
+        const list = await request(owner, groupRoot)
+        expect((await list.json()).data).toHaveLength(0)
+        const detail = await request(owner, groupRoot + "/" + id)
+        expect(detail.status).toBe(404)
+        expect(
+          (await request(owner, `${groupRoot}/${id}`, "PUT", input)).status
+        ).toBe(404)
+      }
+      const edited = await request(admin, `${groupRoot}/${id}`, "PUT", input)
+      expect(edited.status).toBe(200)
+      expect((await edited.json()).data).toMatchObject({ ...state, version: 2 })
+      const parent = await request(admin, `/v1/admin/manga/${parentId}`)
+      const parentVersion = (await parent.json()).data.version as number
+      const removeMangaGroup = `/v1/admin/manga/${parentId}/groups/${creditedGroupId}`
+      const blocked = await request(admin, removeMangaGroup, "DELETE", {
+        expectedVersion: parentVersion,
+      })
+      expect(blocked.status).toBe(409)
+      expect(await blocked.json()).toMatchObject({
+        error: { code: "GROUP_HAS_CHAPTERS" },
+      })
+      const removed = await request(
+        admin,
+        `${adminPath}/groups/${creditedGroupId}`,
+        "DELETE",
+        { expectedVersion: 2 }
+      )
+      expect(removed.status).toBe(200)
+      expect((await removed.json()).data).toMatchObject({
+        ...state,
+        version: 3,
+      })
+      expect(
+        (
+          await request(admin, removeMangaGroup, "DELETE", {
+            expectedVersion: parentVersion,
+          })
+        ).status
+      ).toBe(200)
+      expect((await request(undefined, `/v1/manga/${parentId}`)).status).toBe(
+        404
+      )
+      expect((await request(undefined, `/v1/chapters/${id}`)).status).toBe(404)
+      expect(
+        (
+          await request(admin, `${groupRoot}/${id}`, "DELETE", {
+            expectedVersion: 3,
+          })
+        ).status
+      ).toBe(204)
+      expect((await request(admin, adminPath)).status).toBe(404)
+      expect(
+        (
+          await (
+            await request(admin, `/v1/admin/manga/${parentId}/chapters`)
+          ).json()
+        ).data
+      ).toHaveLength(0)
+    } finally {
+      await runtime.database
+        .delete(moderationAction)
+        .where(inArray(moderationAction.targetId, [id, parentId]))
+      await runtime.database.delete(manga).where(eq(manga.id, parentId))
+      await runtime.database
+        .delete(organization)
+        .where(eq(organization.id, creditedGroupId))
     }
   })
 

@@ -2137,6 +2137,112 @@ describe.serial("Phase 8C/8D chapter management", () => {
     })
   }
 
+  test("admin can replace hidden chapter pages without publishing it", async () => {
+    const fixture = await createFinalizeFixture("398", 2)
+    expect(
+      (await processChapterFinalizeJobs(chapterDependencies)).processed
+    ).toBe(1)
+    const [account] = await runtime.database
+      .select({ role: user.role })
+      .from(user)
+      .where(eq(user.id, userId))
+    const hiddenAt = new Date()
+    await runtime.database
+      .update(chapter)
+      .set({
+        publicationState: "hidden",
+        moderationHiddenAt: hiddenAt,
+        isFull: false,
+      })
+      .where(eq(chapter.id, fixture.targetId))
+    const root = `/v1/contribution/groups/${groupId}/manga/${mangaId}/chapters/${fixture.targetId}`
+    try {
+      expect(
+        (
+          await request(`${root}/uploads`, "POST", {
+            mode: "replacement",
+            expectedVersion: 2,
+          })
+        ).status
+      ).toBe(404)
+      await runtime.database
+        .update(user)
+        .set({ role: "admin" })
+        .where(eq(user.id, userId))
+      const opened = await request(`${root}/uploads`, "POST", {
+        mode: "replacement",
+        expectedVersion: 2,
+      })
+      expect(opened.status).toBe(200)
+      const { data: session } = (await opened.json()) as {
+        data: { id: string; pages: Array<{ id: string }> }
+      }
+      expect(session.pages).toHaveLength(2)
+      const path = `${root}/uploads/${session.id}`
+      expect((await request(path)).status).toBe(200)
+      const pageIds = session.pages.map(({ id }) => id).reverse()
+      expect((await request(`${path}/order`, "PUT", { pageIds })).status).toBe(
+        200
+      )
+      const saved = await request(root, "PUT", {
+        number: "398",
+        title: "Hidden replacement",
+        language: "vi",
+        volumeNumber: null,
+        expectedVersion: 2,
+        uploadSessionId: session.id,
+      })
+      expect(saved.status).toBe(200)
+      expect((await saved.json()).data).toMatchObject({
+        publicationState: "hidden",
+        version: 3,
+        activeUploadSession: { id: session.id },
+      })
+      expect(
+        (
+          await request(`${path}/finalize`, "POST", {
+            expectedVersion: 3,
+            pageIds,
+          })
+        ).status
+      ).toBe(202)
+      expect(await processChapterFinalizeJobs(chapterDependencies)).toEqual({
+        selected: 1,
+        processed: 1,
+        failed: 0,
+      })
+      const [updated] = await runtime.database
+        .select()
+        .from(chapter)
+        .where(eq(chapter.id, fixture.targetId))
+      expect(updated).toMatchObject({
+        publicationState: "hidden",
+        moderationHiddenAt: hiddenAt,
+        isFull: true,
+        pagesVersion: 2,
+        version: 4,
+      })
+      expect(
+        (await app.request(`/v1/chapters/${fixture.targetId}`)).status
+      ).toBe(404)
+      const [audit] = await runtime.database
+        .select({ after: moderationAction.after })
+        .from(moderationAction)
+        .where(
+          and(
+            eq(moderationAction.targetId, fixture.targetId),
+            eq(moderationAction.action, "chapter.pages_replaced")
+          )
+        )
+      expect(audit?.after).toMatchObject({ publicationState: "hidden" })
+    } finally {
+      await runtime.database
+        .update(user)
+        .set({ role: account!.role })
+        .where(eq(user.id, userId))
+    }
+  })
+
   test("keeps chapters manageable while the manga is hidden", async () => {
     const root = `/v1/contribution/groups/${groupId}/manga/${mangaId}`
     await runtime.database

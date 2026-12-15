@@ -276,7 +276,7 @@ async function lockContext(
         eq(chapter.id, chapterId),
         eq(chapter.mangaId, mangaId),
         isNull(chapter.deletedAt),
-        ne(chapter.publicationState, "hidden")
+        isAdmin ? undefined : ne(chapter.publicationState, "hidden")
       )
     )
     .for("update")
@@ -599,8 +599,6 @@ function mapSummary(
   moderationReason: string | null = null,
   groupId?: string
 ) {
-  if (row.publicationState === "hidden")
-    groupFailure(404, "NOT_FOUND", "Chapter not found")
   return {
     id: row.id,
     isDefault: row.isDefault,
@@ -631,11 +629,13 @@ function mapSummary(
 
 export async function chapterManagementDetail(
   database: Database,
+  actor: string,
   groupId: string,
   mangaId: string,
   chapterId: string,
   now = new Date()
 ): Promise<ChapterManagementDetail> {
+  const isAdmin = await isApplicationAdmin(database, actor)
   const [row] = await database
     .select({
       ...summaryColumns,
@@ -649,7 +649,7 @@ export async function chapterManagementDetail(
         eq(chapter.id, chapterId),
         eq(chapter.mangaId, mangaId),
         isNull(chapter.deletedAt),
-        ne(chapter.publicationState, "hidden"),
+        isAdmin ? undefined : ne(chapter.publicationState, "hidden"),
 
         or(
           eq(chapter.ownerGroupId, groupId),
@@ -1012,8 +1012,7 @@ async function prepareChapterFinalize(
       )
     if (
       (session.mode === "initial" && target.publicationState !== "draft") ||
-      (session.mode === "replacement" &&
-        target.publicationState !== "published")
+      (session.mode === "replacement" && target.publicationState === "draft")
     )
       groupFailure(
         409,
@@ -1252,7 +1251,7 @@ async function commitChapterFinalize(
     if (target.version !== input.expectedVersion) stale(target.version)
     if (
       (claim.mode === "initial" && target.publicationState !== "draft") ||
-      (claim.mode === "replacement" && target.publicationState !== "published")
+      (claim.mode === "replacement" && target.publicationState === "draft")
     )
       groupFailure(
         409,
@@ -1308,11 +1307,13 @@ async function commitChapterFinalize(
     )
     const chapterVersion = input.expectedVersion + 1
     const pagesVersion = target.pagesVersion + 1
+    const publicationState =
+      claim.mode === "initial" ? "published" : target.publicationState
     const publishedAt = target.publishedAt ?? now
     const [updated] = await tx
       .update(chapter)
       .set({
-        publicationState: "published",
+        publicationState,
         ...(claim.mode === "initial" ? { uploaderUserId: actor } : {}),
         pageCount: claim.pages.length,
         availablePageCount: claim.pages.length,
@@ -1356,7 +1357,7 @@ async function commitChapterFinalize(
       {
         ...chapterSnapshot({
           ...target,
-          publicationState: "published",
+          publicationState,
           version: chapterVersion,
         }),
         pageCount: claim.pages.length,
@@ -1659,7 +1660,7 @@ async function lockSession(
     (session.mode === "initial" &&
       context.target.publicationState !== "draft") ||
     (session.mode === "replacement" &&
-      context.target.publicationState !== "published")
+      context.target.publicationState === "draft")
   )
     groupFailure(
       409,
@@ -2199,17 +2200,18 @@ export function registerChapterRoutes(
     const { groupId, mangaId } = c.req.valid("param")
     const { direction, page, limit, publicationState, sort } =
       c.req.valid("query")
-    await database.transaction((tx) =>
+    const isAdmin = await database.transaction((tx) =>
       authorizeRead(tx, actor, groupId, mangaId)
     )
     const where = and(
       eq(chapterGroup.groupId, groupId),
       eq(chapter.mangaId, mangaId),
       isNull(chapter.deletedAt),
-
       publicationState
         ? eq(chapter.publicationState, publicationState)
-        : inArray(chapter.publicationState, ["draft", "published"])
+        : isAdmin
+          ? undefined
+          : inArray(chapter.publicationState, ["draft", "published"])
     )
     const orderBy =
       sort === "volume"
@@ -2307,6 +2309,7 @@ export function registerChapterRoutes(
       {
         data: await chapterManagementDetail(
           database,
+          actor,
           groupId,
           mangaId,
           chapterId,
@@ -2327,6 +2330,7 @@ export function registerChapterRoutes(
       {
         data: await chapterManagementDetail(
           database,
+          actor,
           groupId,
           mangaId,
           chapterId,
@@ -2494,6 +2498,7 @@ export function registerChapterRoutes(
       {
         data: await chapterManagementDetail(
           database,
+          actor,
           groupId,
           mangaId,
           chapterId,
@@ -2567,7 +2572,7 @@ export function registerChapterRoutes(
       if (target.version !== expectedVersion) stale(target.version)
       if (
         (mode === "initial" && target.publicationState !== "draft") ||
-        (mode === "replacement" && target.publicationState !== "published")
+        (mode === "replacement" && target.publicationState === "draft")
       )
         groupFailure(
           409,
@@ -2712,7 +2717,7 @@ export function registerChapterRoutes(
             eq(chapterUploadSession.groupId, groupId),
             eq(chapter.mangaId, mangaId),
             isNull(chapter.deletedAt),
-            ne(chapter.publicationState, "hidden")
+            isAdmin ? undefined : ne(chapter.publicationState, "hidden")
           )
         )
       if ((!isAdmin && !owned) || !session)
@@ -2957,6 +2962,7 @@ export function registerChapterRoutes(
       {
         data: await chapterManagementDetail(
           database,
+          actor,
           groupId,
           mangaId,
           chapterId,
@@ -3101,6 +3107,7 @@ export function registerChapterRoutes(
       {
         data: await chapterManagementDetail(
           database,
+          actor,
           groupId,
           mangaId,
           chapterId,
