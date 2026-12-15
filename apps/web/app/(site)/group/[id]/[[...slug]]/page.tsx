@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { notFound, permanentRedirect } from "next/navigation"
 import {
   BookOpenIcon,
@@ -174,7 +175,17 @@ async function GroupContent({ params, searchParams }: Props) {
     {
       label: "Trưởng nhóm",
       icon: UsersIcon,
-      value: group.leader || "Chưa xác định.",
+      value: group.leaderUserId ? (
+        <Link
+          className="hover:text-primary hover:underline"
+          href={`/profile/${encodeURIComponent(group.leaderUserId)}`}
+          prefetch={false}
+        >
+          {group.leader || "Trưởng nhóm"}
+        </Link>
+      ) : (
+        group.leader || "Chưa xác định."
+      ),
     },
     {
       label: "Liên hệ",

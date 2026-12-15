@@ -932,6 +932,7 @@ describe.serial("Phase 4A public catalog", () => {
     const detailBody = (await detail.json()) as {
       createdAt: string
       leader: string | null
+      leaderUserId: string | null
       statistics: { views: number; mangaCount: number; chapterCount: number }
     }
     expect(detailBody).toMatchObject({
@@ -939,6 +940,7 @@ describe.serial("Phase 4A public catalog", () => {
       inactive: true,
       description: "Inactive but still public attribution",
       leader: "Phase 5F Leader",
+      leaderUserId: groupLeaderId,
       links: [
         { key: "website", url: "https://scan.example/about" },
         { key: "discord", url: "https://discord.gg/suicaodex" },
@@ -962,6 +964,12 @@ describe.serial("Phase 4A public catalog", () => {
       await app.request(`/v1/manga?group=${emptyGroupId}`)
     ).json()) as { data: unknown[] }
     expect(empty.data).toEqual([])
+    expect(
+      await (await app.request(`/v1/groups/${emptyGroupId}`)).json()
+    ).toMatchObject({
+      leader: null,
+      leaderUserId: null,
+    })
     expect((await app.request(`/v1/groups/${hiddenGroupId}`)).status).toBe(404)
     expect(
       (
