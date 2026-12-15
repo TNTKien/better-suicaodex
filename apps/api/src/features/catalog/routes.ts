@@ -1194,7 +1194,7 @@ async function loadGroup(
           )
         ),
       database
-        .select({ name: user.name })
+        .select({ id: user.id, name: user.name })
         .from(translationGroupMember)
         .innerJoin(user, eq(user.id, translationGroupMember.userId))
         .where(
@@ -1211,6 +1211,7 @@ async function loadGroup(
     ...group,
     createdAt: formatISO(value.createdAt),
     leader: leader?.name ?? null,
+    leaderUserId: leader?.id ?? null,
     links: resolveGroupLinks(value.links),
     statistics: {
       views: viewStatistics?.views ?? 0,

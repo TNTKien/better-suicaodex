@@ -229,6 +229,12 @@ export function ProfileSummary({ profile }: { profile: PublicProfile }) {
                     key={group.id}
                     variant="secondary"
                     className="h-auto max-w-full whitespace-normal"
+                    render={
+                      <Link
+                        href={`/group/${group.id}/${group.slug}`}
+                        prefetch={false}
+                      />
+                    }
                   >
                     {group.name}
                   </Badge>

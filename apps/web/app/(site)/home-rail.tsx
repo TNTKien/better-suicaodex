@@ -84,21 +84,34 @@ export function HomeRail({
 
             return (
               <article key={comment.id} className="flex gap-2.5 py-3">
-                <AvatarDecoration frame={comment.author.avatarFrame ?? null}>
-                  <Avatar className="mt-0.5 size-10 overflow-hidden">
-                    {comment.author.image ? (
-                      <AvatarImage alt="" src={comment.author.image} />
-                    ) : null}
-                    <AvatarFallback className="text-xs font-semibold">
-                      {comment.author.name.slice(0, 2).toLocaleUpperCase("vi")}
-                    </AvatarFallback>
-                  </Avatar>
-                </AvatarDecoration>
+                <Link
+                  aria-label={`Trang cá nhân của ${comment.author.name}`}
+                  className="h-fit shrink-0"
+                  href={`/profile/${encodeURIComponent(comment.author.id)}`}
+                  prefetch={false}
+                >
+                  <AvatarDecoration frame={comment.author.avatarFrame ?? null}>
+                    <Avatar className="mt-0.5 size-10 overflow-hidden">
+                      {comment.author.image ? (
+                        <AvatarImage alt="" src={comment.author.image} />
+                      ) : null}
+                      <AvatarFallback className="text-xs font-semibold">
+                        {comment.author.name
+                          .slice(0, 2)
+                          .toLocaleUpperCase("vi")}
+                      </AvatarFallback>
+                    </Avatar>
+                  </AvatarDecoration>
+                </Link>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="truncate text-sm font-semibold">
+                    <Link
+                      className="truncate text-sm font-semibold hover:text-primary"
+                      href={`/profile/${encodeURIComponent(comment.author.id)}`}
+                      prefetch={false}
+                    >
                       {comment.author.name}
-                    </p>
+                    </Link>
                     <time
                       className="shrink-0 text-[0.6875rem] text-muted-foreground"
                       dateTime={comment.createdAt}

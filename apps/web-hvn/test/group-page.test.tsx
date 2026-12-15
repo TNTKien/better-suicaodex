@@ -31,6 +31,7 @@ const group: components["schemas"]["TranslationGroupDetail"] = {
   createdAt: "2026-10-01T00:00:00Z",
   description: "Dòng một\nDòng hai <b>",
   leader: "Trưởng nhóm <b>",
+  leaderUserId: "group-leader",
   inactive: false,
   links: [
     { key: "facebook", label: "Facebook", url: "https://facebook.com/nhom" },
@@ -216,6 +217,7 @@ try {
         avatarUrl: null,
         description: null,
         leader: null,
+        leaderUserId: null,
         links: [],
         statistics: {
           mangaCount: 0,

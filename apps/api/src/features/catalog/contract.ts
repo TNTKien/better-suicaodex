@@ -33,6 +33,7 @@ const TranslationGroupDetailSchema = TranslationGroupSummarySchema.extend({
   createdAt: TimestampSchema,
   description: z.string().nullable(),
   leader: z.string().nullable(),
+  leaderUserId: z.string().nullable(),
   links: z.array(TranslationGroupLinkSchema),
   statistics: z.object({
     views: z.number().nonnegative(),

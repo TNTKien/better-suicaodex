@@ -18546,6 +18546,7 @@ export interface components {
             createdAt: components["schemas"]["Timestamp"];
             description: string | null;
             leader: string | null;
+            leaderUserId: string | null;
             links: {
                 /** @enum {string} */
                 key: "website" | "discord" | "twitter" | "facebook";

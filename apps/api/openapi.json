@@ -4638,6 +4638,12 @@
                   "null"
                 ]
               },
+              "leaderUserId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "links": {
                 "type": "array",
                 "items": {
@@ -4700,6 +4706,7 @@
               "createdAt",
               "description",
               "leader",
+              "leaderUserId",
               "links",
               "statistics"
             ]
