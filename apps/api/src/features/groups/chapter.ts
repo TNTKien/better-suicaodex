@@ -42,7 +42,10 @@ import { apiError, IdSchema } from "../../shared/contract.js"
 import { CONTENT_WRITE_LOCK } from "../../shared/content-lock.js"
 import { errorFields } from "../../shared/logger.js"
 import type { Logger } from "../../shared/logger.js"
-import type { ChapterStorage } from "../../shared/storage.js"
+import type {
+  ChapterStorage,
+  StorageDiagnostics,
+} from "../../shared/storage.js"
 import { formatTimestamp } from "../../shared/timestamp.js"
 import {
   normalizeDecimal,
@@ -69,6 +72,7 @@ import {
   CHAPTER_ACTOR_MAX_ACTIVE_SESSIONS,
   ChapterImageBusyError,
   ChapterImageError,
+  type ChapterImageDiagnostics,
   CHAPTER_MAX_PAGES,
   CHAPTER_PAGE_MAX_INPUT_BYTES,
   CHAPTER_PAGE_MULTIPART_MAX_BYTES,
@@ -1802,18 +1806,28 @@ async function uploadSessionPage(
   })
 
   let image: Awaited<ReturnType<typeof transformChapterPage>>
+  const imageDiagnostics: ChapterImageDiagnostics = {}
   trace.stage("transform")
   try {
-    image = await transformChapterPage(new Uint8Array(await file.arrayBuffer()))
+    const readStartedAt = performance.now()
+    const input = new Uint8Array(await file.arrayBuffer())
+    trace.annotate({
+      bufferReadMs: Math.round(performance.now() - readStartedAt),
+    })
+    image = await transformChapterPage(input, { diagnostics: imageDiagnostics })
   } catch (error) {
     if (error instanceof ChapterImageBusyError)
       groupFailure(429, "UPLOAD_BUSY", error.message)
     if (error instanceof ChapterImageError)
       groupFailure(400, "INVALID_PAGE", error.message)
     throw error
+  } finally {
+    trace.annotate(imageDiagnostics)
   }
+  const hashStartedAt = performance.now()
   const sha256 = createHash("sha256").update(image.data).digest("hex")
   trace.annotate({
+    hashMs: Math.round(performance.now() - hashStartedAt),
     storedBytes: image.data.byteLength,
     width: image.width,
     height: image.height,
@@ -1868,11 +1882,13 @@ async function uploadSessionPage(
     return pageDto(dependencies, ledger.row, requestUrl)
   }
 
+  const putDiagnostics: StorageDiagnostics = {}
+  const headDiagnostics: StorageDiagnostics = {}
   try {
     trace.stage("storage_put")
-    await storage.put(stagingKey, image.data)
+    await storage.put(stagingKey, image.data, putDiagnostics)
     trace.stage("storage_head")
-    const stored = await storage.head(stagingKey)
+    const stored = await storage.head(stagingKey, headDiagnostics)
     if (
       stored.contentLength !== image.data.byteLength ||
       stored.contentType !== "image/webp"
@@ -1887,6 +1903,13 @@ async function uploadSessionPage(
       ...errorFields(error, true),
     })
     groupFailure(503, "STORAGE_UNAVAILABLE", "Chapter storage is unavailable")
+  } finally {
+    for (const [prefix, diagnostics] of [
+      ["storage_put", putDiagnostics],
+      ["storage_head", headDiagnostics],
+    ] as const)
+      for (const [key, value] of Object.entries(diagnostics))
+        trace.annotate({ [`${prefix}_${key}`]: value })
   }
 
   trace.stage("ready")

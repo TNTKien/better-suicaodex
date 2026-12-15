@@ -21,6 +21,7 @@ import {
 } from "../../src/db/schema"
 import { apiError } from "../../src/shared/contract"
 import type { Logger } from "../../src/shared/logger"
+import type { StorageDiagnostics } from "../../src/shared/storage"
 import {
   ChapterUploadDiagnosticSchema,
   reportChapterStagingDiagnosticRoute,
@@ -331,8 +332,18 @@ function fixture({
     ...(storage
       ? {
           storage: {
-            put: async (_key: string, data: Uint8Array) => {
+            put: async (
+              _key: string,
+              data: Uint8Array,
+              diagnostics?: StorageDiagnostics
+            ) => {
               puts++
+              Object.assign(diagnostics ?? {}, {
+                attempts: storageFailure ? 3 : 1,
+                totalRetryDelayMs: storageFailure ? 250 : 0,
+                httpStatusCode: storageFailure ? 503 : 200,
+                requestId: "storage-request",
+              })
               if (storageFailure)
                 throw new Error("STORAGE_SECRET https://private/?token=secret")
               storedBytes = data.byteLength
@@ -473,6 +484,13 @@ test("real image handler logs phase timings, replay and storage failure without 
       requestId: diagnostic.uploadRequestId,
       pageId: diagnostic.pageId,
       sourceBytes: bytes.length,
+      sourceFormat: "jpeg",
+      sourceWidth: 64,
+      sourceHeight: 64,
+      storage_put_attempts: storageFailure ? 3 : 1,
+      storage_put_totalRetryDelayMs: storageFailure ? 250 : 0,
+      storage_put_httpStatusCode: storageFailure ? 503 : 200,
+      storage_put_requestId: "storage-request",
       width: 64,
       height: 64,
       replayed: false,
@@ -483,6 +501,11 @@ test("real image handler logs phase timings, replay and storage failure without 
       "body_validationMs",
       "authorizeMs",
       "transformMs",
+      "bufferReadMs",
+      "queueWaitMs",
+      "metadataMs",
+      "encodeMs",
+      "hashMs",
       "ledgerMs",
       "storage_putMs",
       "durationMs",

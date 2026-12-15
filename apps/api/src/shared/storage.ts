@@ -10,16 +10,59 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 
 import type { RuntimeEnv } from "./env.js"
 
+export type StorageDiagnostics = {
+  attempts?: number
+  totalRetryDelayMs?: number
+  httpStatusCode?: number
+  requestId?: string
+}
+
+async function observeStorage<
+  T extends {
+    $metadata?: {
+      attempts?: number
+      totalRetryDelay?: number
+      httpStatusCode?: number
+      requestId?: string
+    }
+  },
+>(operation: () => Promise<T>, diagnostics?: StorageDiagnostics): Promise<T> {
+  function capture(result: T) {
+    if (!diagnostics || !result.$metadata) return
+    const metadata = result.$metadata
+    diagnostics.attempts = metadata.attempts
+    diagnostics.totalRetryDelayMs = metadata.totalRetryDelay
+    diagnostics.httpStatusCode = metadata.httpStatusCode
+    diagnostics.requestId = metadata.requestId
+  }
+  try {
+    const result = await operation()
+    capture(result)
+    return result
+  } catch (error) {
+    if (error && typeof error === "object" && "$metadata" in error)
+      capture(error as T)
+    throw error
+  }
+}
+
 export type ImageStorage = {
   delete(key: string): Promise<void>
-  head(key: string): Promise<{
+  head(
+    key: string,
+    diagnostics?: StorageDiagnostics
+  ): Promise<{
     cacheControl?: string
     contentLength?: number
     contentType?: string
     etag?: string
     metadata?: Record<string, string>
   }>
-  put(key: string, body: Uint8Array): Promise<void>
+  put(
+    key: string,
+    body: Uint8Array,
+    diagnostics?: StorageDiagnostics
+  ): Promise<void>
 }
 export type CoverStorage = ImageStorage
 export type MediaStorage = ImageStorage
@@ -43,22 +86,30 @@ function bucketStorage(
   cacheControl?: string
 ): ImageStorage {
   return {
-    async put(key, body) {
-      await client.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: key,
-          Body: body,
-          ContentType: "image/webp",
-          ...(cacheControl ? { CacheControl: cacheControl } : {}),
-        }),
-        requestOptions()
+    async put(key, body, diagnostics) {
+      await observeStorage(
+        () =>
+          client.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: key,
+              Body: body,
+              ContentType: "image/webp",
+              ...(cacheControl ? { CacheControl: cacheControl } : {}),
+            }),
+            requestOptions()
+          ),
+        diagnostics
       )
     },
-    async head(key) {
-      const result = await client.send(
-        new HeadObjectCommand({ Bucket: bucket, Key: key }),
-        requestOptions()
+    async head(key, diagnostics) {
+      const result = await observeStorage(
+        () =>
+          client.send(
+            new HeadObjectCommand({ Bucket: bucket, Key: key }),
+            requestOptions()
+          ),
+        diagnostics
       )
       return {
         cacheControl: result.CacheControl,
