@@ -2,10 +2,84 @@ import assert from "node:assert/strict"
 
 import {
   ChapterApiError,
+  chapterImageUploadTimeoutMs,
   isClosedChapterUploadError,
   restartChapterUpload,
+  runChapterUploadQueue,
   uploadChapterPage,
 } from "../app/manage/manga/[mangaId]/chapters/new/upload-client"
+
+assert.equal(chapterImageUploadTimeoutMs(0), 600_000)
+assert.equal(chapterImageUploadTimeoutMs(12 * 1024 * 1024), 600_000)
+assert.equal(chapterImageUploadTimeoutMs(600 * 30 * 1024), 601_000)
+assert.equal(chapterImageUploadTimeoutMs(900 * 30 * 1024), 901_000)
+
+{
+  const pages = [0, 1, 2, 3, 4]
+  const started: number[] = []
+  const failures: { page: number; error: unknown }[] = []
+  const pending = new Map<
+    number,
+    { resolve: () => void; reject: (error: Error) => void }
+  >()
+  let active = 0
+  let peak = 0
+  let finished = false
+  const queue = runChapterUploadQueue(
+    pages,
+    async (page) => {
+      started.push(page)
+      peak = Math.max(peak, ++active)
+      try {
+        await new Promise<void>((resolve, reject) => {
+          pending.set(page, { resolve, reject })
+        })
+      } finally {
+        active -= 1
+      }
+    },
+    (page, error) => failures.push({ page, error })
+  ).then(() => {
+    finished = true
+  })
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(started, [0, 1, 2])
+  pending.get(1)!.resolve()
+  await flush()
+  assert.deepEqual(
+    started,
+    [0, 1, 2, 3],
+    "Refill without waiting for the batch"
+  )
+  const failure = new Error("Upload timed out")
+  pending.get(2)!.reject(failure)
+  await flush()
+  assert.deepEqual(started, [0, 1, 2, 3, 4], "Failures also release a slot")
+  assert.deepEqual(failures, [{ page: 2, error: failure }])
+  pending.get(3)!.resolve()
+  pending.get(4)!.resolve()
+  await flush()
+  assert.equal(finished, false, "Wait for all images before persisting order")
+  pending.get(0)!.resolve()
+  await queue
+  assert.equal(active, 0)
+  assert.equal(peak, 3)
+  assert.deepEqual(pages, [0, 1, 2, 3, 4], "Completion does not reorder pages")
+  await runChapterUploadQueue(
+    [],
+    async () => assert.fail("Empty queue"),
+    () => assert.fail()
+  )
+  const retried: number[] = []
+  await runChapterUploadQueue(
+    [2],
+    async (page) => {
+      retried.push(page)
+    },
+    () => assert.fail()
+  )
+  assert.deepEqual(retried, [2], "A single-image retry still works")
+}
 
 class TestXHR extends EventTarget {
   static instances: TestXHR[] = []
@@ -72,7 +146,7 @@ try {
       progress.push(value)
     )
     const xhr = latest()
-    assert.equal(xhr.timeout, 90_000, "Diagnostics must not alter timeout")
+    assert.equal(xhr.timeout, 600_000, "Uploads allow at least ten minutes")
     assert.equal(xhr.withCredentials, true)
     assert.equal(xhr.body?.get("pageId"), page.id)
     assert.equal(
@@ -301,4 +375,4 @@ try {
   console.warn = oldWarn
 }
 
-console.log("Upload diagnostics and restart checks passed")
+console.log("Upload queue, timeout, diagnostics and restart checks passed")

@@ -5,6 +5,33 @@ type UploadPage = components["schemas"]["ChapterUploadPage"]
 type ChapterSession = components["schemas"]["ChapterUploadSession"]
 type Diagnostic = components["schemas"]["ChapterUploadDiagnostic"]
 
+export function chapterImageUploadTimeoutMs(bytes: number) {
+  return Math.max(
+    10 * 60 * 1000,
+    Math.floor(Math.max(0, bytes) / (30 * 1024) + 1) * 1000
+  )
+}
+
+export async function runChapterUploadQueue<T>(
+  pages: readonly T[],
+  upload: (page: T) => Promise<void>,
+  onError: (page: T, error: unknown) => void
+) {
+  let nextIndex = 0
+  await Promise.all(
+    Array.from({ length: Math.min(3, pages.length) }, async () => {
+      while (nextIndex < pages.length) {
+        const page = pages[nextIndex++]!
+        try {
+          await upload(page)
+        } catch (error) {
+          onError(page, error)
+        }
+      }
+    })
+  )
+}
+
 export class ChapterApiError extends Error {
   constructor(
     readonly status: number,
@@ -144,7 +171,7 @@ export function uploadChapterPage(
     }
     xhr.open("POST", new URL(path, apiBaseUrl))
     xhr.responseType = "json"
-    xhr.timeout = 90_000
+    xhr.timeout = chapterImageUploadTimeoutMs(page.file.size)
     xhr.withCredentials = true
     xhr.setRequestHeader("Accept", "application/json")
     xhr.setRequestHeader("X-Request-ID", uploadRequestId)
