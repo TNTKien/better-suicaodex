@@ -24,14 +24,14 @@ async function systemNoticeRequest<T>(
   return response.json() as Promise<T>
 }
 
-export function systemNoticeOptions(apiBaseUrl: string) {
+export function systemNoticeOptions(apiBaseUrl: string, limit = 20) {
   return infiniteQueryOptions({
-    queryKey: ["system-notices", apiBaseUrl],
+    queryKey: ["system-notices", apiBaseUrl, limit],
     initialPageParam: null as string | null,
     staleTime: 60_000,
     retry: false,
     queryFn: ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ limit: "20" })
+      const query = new URLSearchParams({ limit: String(limit) })
       if (pageParam) query.set("cursor", pageParam)
       return systemNoticeRequest<SystemNoticePage>(
         apiBaseUrl,

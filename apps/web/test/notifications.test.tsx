@@ -40,6 +40,7 @@ const page: NotificationPage = {
 
 const originalFetch = globalThis.fetch
 const client = new QueryClient()
+const renderClient = new QueryClient()
 try {
   const requests: { method: string; path: string }[] = []
   globalThis.fetch = (async (input, init) => {
@@ -47,7 +48,10 @@ try {
     requests.push({ method: init?.method ?? "GET", path })
     assert.equal(init?.credentials, "include")
     assert.equal(init?.cache, "no-store")
-    if (path === "/v1/system-notices?limit=20")
+    if (
+      path === "/v1/system-notices?limit=20" ||
+      path === "/v1/system-notices?limit=5"
+    )
       return Response.json({
         data: [
           {
@@ -58,7 +62,10 @@ try {
             updatedAt: "2026-09-15T01:00:00.000Z",
           },
         ],
-        meta: { limit: 20, nextCursor: null },
+        meta: {
+          limit: Number(new URL(String(input)).searchParams.get("limit")),
+          nextCursor: null,
+        },
       })
     if (path.endsWith("/read-all"))
       return Response.json({
@@ -89,6 +96,11 @@ try {
     systemNoticeOptions(apiBaseUrl)
   )
   assert.equal(noticePage.pages[0]?.data[0]?.title, "Bảo trì hệ thống")
+  const preview = await client.fetchInfiniteQuery(
+    systemNoticeOptions(apiBaseUrl, 5)
+  )
+  assert.equal(preview.pages[0]?.meta.limit, 5)
+  renderClient.setQueryData(systemNoticeOptions(apiBaseUrl, 5).queryKey, preview)
   assert.equal(
     (await markNotificationRead(apiBaseUrl, notificationId)).meta.unreadCount,
     1
@@ -110,6 +122,7 @@ try {
   assert.deepEqual(requests, [
     { method: "GET", path: "/v1/me/notifications?limit=20" },
     { method: "GET", path: "/v1/system-notices?limit=20" },
+    { method: "GET", path: "/v1/system-notices?limit=5" },
     {
       method: "POST",
       path: `/v1/me/notifications/${notificationId}/read`,
@@ -243,7 +256,6 @@ assert.deepEqual(
     href: "/manage/group",
   }
 )
-const renderClient = new QueryClient()
 assert.deepEqual(
   notificationPresentation({ ...groupBase, type: "group_leader_assigned" }),
   {
@@ -276,6 +288,7 @@ const guestMarkup = renderToStaticMarkup(
   </QueryClientProvider>
 )
 assert.match(guestMarkup, /aria-label="Thông báo"/)
+assert.doesNotMatch(guestMarkup, /chưa đọc|Bảo trì hệ thống|Xem tất cả/)
 
 accountState = { ...accountState, status: "loading", user: { id: "user-a" } }
 assert.match(
@@ -286,6 +299,31 @@ assert.match(
   ),
   /aria-label="Thông báo"/
 )
+// Render the popup inline so the SSR check can inspect its normally portalled contents.
+const popover = await import("@workspace/ui/components/popover")
+mock.module("@workspace/ui/components/popover", () => ({
+  ...popover,
+  PopoverContent: ({ children }: React.PropsWithChildren) => (
+    <div>{children}</div>
+  ),
+}))
+function renderPopup(status: string) {
+  accountState = { ...accountState, status }
+  return renderToStaticMarkup(
+    <QueryClientProvider client={renderClient}>
+      <NotificationPopover />
+    </QueryClientProvider>
+  )
+}
+const guestPopup = renderPopup("guest")
+assert.match(guestPopup, /Bảo trì hệ thống/)
+assert.ok(guestPopup.includes(`href="/system-notice?notice=${notificationId}"`))
+assert.match(guestPopup, /href="\/system-notice"/)
+assert.doesNotMatch(guestPopup, /Manga demo|Đã đọc|chưa đọc/)
+const accountPopup = renderPopup("authenticated")
+assert.match(accountPopup, /Manga demo/)
+assert.match(accountPopup, /Đã đọc/)
+assert.doesNotMatch(accountPopup, /Bảo trì hệ thống|Xem tất cả/)
 renderClient.clear()
 
 console.log("Notification API and header trigger checks passed")
