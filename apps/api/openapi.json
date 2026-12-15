@@ -3502,7 +3502,8 @@
             "type": "string",
             "enum": [
               "draft",
-              "published"
+              "published",
+              "hidden"
             ]
           },
           "moderationHiddenAt": {

@@ -231,8 +231,6 @@ export function ContentGroupsField({
             onChange([...selectedIds, group.id])
           }}
         />
-      ) : collaborators.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Không có nhóm khác.</p>
       ) : null}
     </div>
   )

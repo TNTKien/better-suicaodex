@@ -1243,6 +1243,7 @@ export function registerModerationRoutes(
       {
         data: await chapterManagementDetail(
           dependencies.database,
+          c.get("accountUserId"),
           owner.groupId,
           owner.mangaId,
           id
@@ -1324,6 +1325,7 @@ export function registerModerationRoutes(
       {
         data: await chapterManagementDetail(
           dependencies.database,
+          c.get("accountUserId"),
           ownerGroupId,
           mangaId,
           id

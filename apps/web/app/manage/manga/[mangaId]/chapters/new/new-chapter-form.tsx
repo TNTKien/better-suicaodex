@@ -324,7 +324,8 @@ function ChapterFormLoader({
   const preparePublishedPages = Boolean(
     sessionOverride === undefined &&
     chapterId &&
-    chapter.data?.data.publicationState === "published"
+    chapter.data &&
+    chapter.data.data.publicationState !== "draft"
   )
   const shouldLoadUpload = Boolean(activeUploadId || preparePublishedPages)
   const upload = useQuery({
@@ -446,7 +447,9 @@ function ChapterFormLoader({
     )
   const canUpload =
     !moderationBlocked &&
-    (initialChapter?.publicationState === "published" ? canEdit : canAdd)
+    (initialChapter && initialChapter.publicationState !== "draft"
+      ? canEdit
+      : canAdd)
   function sessionChanged(next: ChapterSession | null) {
     if (next)
       queryClient.setQueryData(
@@ -486,7 +489,7 @@ function ChapterFormLoader({
                     ? {
                         expectedVersion: initialChapter.version,
                         mode:
-                          initialChapter.publicationState === "published"
+                          initialChapter.publicationState !== "draft"
                             ? "replacement"
                             : "initial",
                       }
@@ -1375,7 +1378,7 @@ function ChapterForm({
           ? {
               expectedVersion: initialChapter.version,
               mode:
-                initialChapter.publicationState === "published"
+                initialChapter.publicationState !== "draft"
                   ? "replacement"
                   : "initial",
             }
@@ -1661,9 +1664,9 @@ function ChapterForm({
                 </div>
               </div>
               <CardDescription>
-                {initialChapter?.publicationState === "published"
-                  ? "Bộ ảnh hiện tại đã được nạp sẵn. Bạn có thể thay, thêm, xoá hoặc sắp xếp từng trang rồi lưu thay đổi."
-                  : "Ảnh sẽ tự upload lên máy chủ, hỗ trợ JPEG/PNG/WebP/AVIF, dung lượng tối đa 12MB (không khuyến khích ảnh có kích thước quá lớn)."}
+                Ảnh sẽ tự upload lên máy chủ, hỗ trợ JPEG/PNG/WebP/AVIF, dung
+                lượng tối đa 12MB (không khuyến khích ảnh có kích thước quá
+                lớn).
                 <br />
                 Click vào ảnh đã upload để xem preview, kéo thả để thay đổi thứ
                 tự.

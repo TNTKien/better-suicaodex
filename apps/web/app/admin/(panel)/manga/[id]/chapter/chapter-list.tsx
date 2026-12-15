@@ -247,13 +247,14 @@ function displayLabel(chapter: Chapter) {
   if (chapter.processingState === "processing") return "Đang xử lý"
   if (chapter.processingState === "failed") return "Xử lý lỗi"
   if (chapter.publicationState === "draft") return "Nháp"
-  return chapter.publicationState === "hidden" ? "Nhóm đang ẩn" : "Đã đăng"
+  if (chapter.publicationState === "hidden") return "Nhóm đang ẩn"
+  return chapter.isFull ? "Đã đăng" : "Chưa hoàn chỉnh"
 }
 
 function displayVariant(chapter: Chapter) {
   if (chapter.processingState === "failed") return "destructive" as const
   if (chapter.processingState !== "idle") return "secondary" as const
-  return chapter.publicationState === "published"
+  return chapter.publicationState === "published" && chapter.isFull
     ? ("default" as const)
     : ("secondary" as const)
 }
@@ -346,19 +347,17 @@ function ChapterActions({
             Xem chương
           </DropdownMenuItem>
         ) : null}
-        {chapter.publicationState !== "hidden" ? (
-          <DropdownMenuItem
-            render={
-              <Link
-                href={`/admin/manga/${chapter.mangaId}/chapter/${chapter.id}/edit`}
-                prefetch={false}
-              />
-            }
-          >
-            <PencilIcon aria-hidden="true" />
-            Chỉnh sửa
-          </DropdownMenuItem>
-        ) : null}
+        <DropdownMenuItem
+          render={
+            <Link
+              href={`/admin/manga/${chapter.mangaId}/chapter/${chapter.id}/edit`}
+              prefetch={false}
+            />
+          }
+        >
+          <PencilIcon aria-hidden="true" />
+          Chỉnh sửa
+        </DropdownMenuItem>
         <DropdownMenuItem
           render={
             <Link

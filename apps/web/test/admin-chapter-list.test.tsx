@@ -87,6 +87,20 @@ try {
       data: [
         hiddenChapter,
         {
+          ...hiddenChapter,
+          id: "chapter-3",
+          publicationState: "hidden",
+          moderationHiddenAt: null,
+          moderationReason: null,
+        },
+        {
+          ...hiddenChapter,
+          id: "chapter-4",
+          isFull: false,
+          moderationHiddenAt: null,
+          moderationReason: null,
+        },
+        {
           id: "chapter-2",
           mangaId,
           volume: null,
@@ -105,7 +119,7 @@ try {
           updatedAt: "2026-09-23T09:00:00Z",
         },
       ],
-      meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+      meta: { page: 1, limit: 20, total: 4, totalPages: 1 },
     }
   )
   const markup = renderToStaticMarkup(
@@ -120,6 +134,8 @@ try {
   assert.match(markup, /Bị quản trị viên ẩn/)
   assert.match(markup, /Oneshot/)
   assert.match(markup, /3 trang/)
+  assert.match(markup, /Nhóm đang ẩn/)
+  assert.match(markup, /Chưa hoàn chỉnh/)
 
   const target = {
     action: "visibility" as const,
