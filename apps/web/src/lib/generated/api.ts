@@ -9319,6 +9319,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/contribution/groups/{groupId}/manga/{mangaId}/chapter-volumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    groupId: components["schemas"]["Id"];
+                    mangaId: components["schemas"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ChapterVolumesInput"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                chapters: {
+                                    id: components["schemas"]["Id"];
+                                    version: number;
+                                    volumeId: components["schemas"]["Id"] | null;
+                                }[];
+                                volumes: {
+                                    clientId: string;
+                                    id: components["schemas"]["Id"];
+                                    number: string;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description Success */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported request Content-Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/v1/contribution/groups/{groupId}/manga/{mangaId}/chapters": {
         parameters: {
             query?: never;
@@ -11224,7 +11342,85 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    groupId: components["schemas"]["Id"];
+                    mangaId: components["schemas"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["VolumeManagement"];
+                        };
+                    };
+                };
+                /** @description Success */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Success */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
         put?: never;
         post: {
             parameters: {
@@ -17524,6 +17720,23 @@ export interface components {
             requiredSeconds: number;
             token: string;
         };
+        ChapterVolumesInput: {
+            /** @default [] */
+            chapters: {
+                expectedVersion: number;
+                id: components["schemas"]["Id"];
+                volume: {
+                    id: components["schemas"]["Id"];
+                } | {
+                    clientId: string;
+                } | null;
+            }[];
+            /** @default [] */
+            volumes: {
+                clientId: string;
+                number: string | number;
+            }[];
+        };
         CoinHistory: {
             data: {
                 actorUserId: string | null;
@@ -18580,6 +18793,23 @@ export interface components {
         UpdateShopChestInput: {
             expectedVersion: number;
             saleEnabled: boolean;
+        };
+        VolumeManagement: {
+            canManageVolumes: boolean;
+            chapters: {
+                id: components["schemas"]["Id"];
+                number: string | null;
+                /** @enum {string} */
+                status?: "draft" | "hidden";
+                version: number;
+                volumeId: components["schemas"]["Id"] | null;
+            }[];
+            /** @enum {string} */
+            numberingMode: "global" | "volume";
+            volumes: {
+                id: components["schemas"]["Id"];
+                number: string;
+            }[];
         };
     };
     responses: never;

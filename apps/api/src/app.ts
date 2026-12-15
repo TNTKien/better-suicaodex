@@ -25,6 +25,7 @@ import { registerImageServer2Routes } from "./features/image-server2/routes.js"
 import { registerModerationRoutes } from "./features/moderation/routes.js"
 import { GroupError, requireGroupAdmin } from "./features/groups/service.js"
 import { registerChapterRoutes } from "./features/groups/chapter.js"
+import { registerVolumeRoutes } from "./features/groups/volume.js"
 import { registerRankingRoutes } from "./features/ranking/routes.js"
 import { registerHeartbeat } from "./features/dashboard/heartbeat.js"
 import { registerViewRoutes } from "./features/views/routes.js"
@@ -324,6 +325,7 @@ export function createApp(options: AppOptions = {}) {
       coin: options.coin,
       excludedCoinGroupIds: options.coinExcludedGroupIds,
     })
+    registerVolumeRoutes(app, { ...options.catalog, logger: log })
     registerChapterRoutes(app, {
       assetBaseUrl: options.catalog.assetBaseUrl,
       cache: options.catalog.cache,

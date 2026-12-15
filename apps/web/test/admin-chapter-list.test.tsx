@@ -130,6 +130,7 @@ try {
     </QueryClientProvider>
   )
   assert.match(markup, /Chương bị ẩn/)
+  assert.match(markup, /QL Volume<\/button>/)
   assert.match(markup, /Vi phạm nội quy/)
   assert.match(markup, /Bị quản trị viên ẩn/)
   assert.match(markup, /Oneshot/)
@@ -187,6 +188,11 @@ try {
   await invalidateAdminChapterQueries(client, apiBaseUrl, "admin", mangaId)
   assert.equal(client.getQueryState(chapterKey)?.isInvalidated, true)
   assert.equal(client.getQueryState(mangaKey)?.isInvalidated, true)
+  assert.equal(
+    client.getQueryState(["manga-management", apiBaseUrl, "admin", mangaId])
+      ?.isInvalidated,
+    true
+  )
 } finally {
   globalThis.fetch = originalFetch
   client.clear()
