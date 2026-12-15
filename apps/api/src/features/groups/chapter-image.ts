@@ -91,8 +91,8 @@ export async function transformChapterPage(input: Uint8Array) {
             : { height: NORMAL_PAGE_MAX_HEIGHT, withoutEnlargement: true }
         )
         .webp({
-          quality: 95,
-          effort: 6,
+          quality: 90,
+          effort: 4,
           preset: "drawing",
           smartSubsample: true,
         })

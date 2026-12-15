@@ -1,4 +1,4 @@
-const maxConcurrentTransforms = 2
+const maxConcurrentTransforms = 3
 const maxQueuedTransforms = 8
 let activeTransforms = 0
 const transformQueue: Array<() => void> = []
