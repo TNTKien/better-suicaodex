@@ -18,6 +18,7 @@ import {
 import { alias } from "drizzle-orm/pg-core"
 
 import type { Database } from "../../db/client.js"
+import { readQueries } from "../../db/read-queries.js"
 import {
   chapter,
   manga,
@@ -149,27 +150,29 @@ async function unreadCount(
   visibility: CatalogVisibility
 ) {
   const context = await noticeContext(database, userId)
-  const [normal, global] = await Promise.all([
-    database
-      .select({ value: count() })
-      .from(notification)
-      .leftJoin(chapter, eq(chapter.id, notification.chapterId))
-      .leftJoin(manga, eq(manga.id, notification.mangaId))
-      .where(
-        and(
-          visibleNotification(userId, visibility),
-          isNull(notification.readAt)
-        )
-      ),
-    database
-      .select({ value: count() })
-      .from(systemNotice)
-      .where(
-        and(
-          gt(systemNotice.createdAt, context.userCreatedAt),
-          newerThan(readCursor(context))
-        )
-      ),
+  const [normal, global] = await readQueries(database, [
+    () =>
+      database
+        .select({ value: count() })
+        .from(notification)
+        .leftJoin(chapter, eq(chapter.id, notification.chapterId))
+        .leftJoin(manga, eq(manga.id, notification.mangaId))
+        .where(
+          and(
+            visibleNotification(userId, visibility),
+            isNull(notification.readAt)
+          )
+        ),
+    () =>
+      database
+        .select({ value: count() })
+        .from(systemNotice)
+        .where(
+          and(
+            gt(systemNotice.createdAt, context.userCreatedAt),
+            newerThan(readCursor(context))
+          )
+        ),
   ])
   return (normal[0]?.value ?? 0) + (global[0]?.value ?? 0)
 }
@@ -495,18 +498,16 @@ export function registerNotificationRoutes(
         lte(systemNotice.createdAt, cutoffExpression),
         newerThan(readCursor(context))
       )
-      const [[newest], [systemUnread]] = await Promise.all([
-        tx
-          .select({ id: systemNotice.id, createdAt: systemNotice.createdAt })
-          .from(systemNotice)
-          .where(unreadSystemCondition)
-          .orderBy(desc(systemNotice.createdAt), desc(systemNotice.id))
-          .limit(1),
-        tx
-          .select({ value: count() })
-          .from(systemNotice)
-          .where(unreadSystemCondition),
-      ])
+      const [newest] = await tx
+        .select({ id: systemNotice.id, createdAt: systemNotice.createdAt })
+        .from(systemNotice)
+        .where(unreadSystemCondition)
+        .orderBy(desc(systemNotice.createdAt), desc(systemNotice.id))
+        .limit(1)
+      const [systemUnread] = await tx
+        .select({ value: count() })
+        .from(systemNotice)
+        .where(unreadSystemCondition)
       if (newest) await advanceNoticeCursor(tx, userId, newest, cutoff)
       return {
         data: {

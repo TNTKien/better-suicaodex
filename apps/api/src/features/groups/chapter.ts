@@ -2098,19 +2098,17 @@ export async function recomputeMangaProjection(
     eq(chapter.isFull, true),
     gt(chapter.availablePageCount, 0)
   )
-  const [[projection], languages] = await Promise.all([
-    tx
-      .select({
-        count: count(),
-        latest: max(chapter.publishedAt),
-      })
-      .from(chapter)
-      .where(conditions),
-    tx
-      .selectDistinct({ language: chapter.language })
-      .from(chapter)
-      .where(conditions),
-  ])
+  const [projection] = await tx
+    .select({
+      count: count(),
+      latest: max(chapter.publishedAt),
+    })
+    .from(chapter)
+    .where(conditions)
+  const languages = await tx
+    .selectDistinct({ language: chapter.language })
+    .from(chapter)
+    .where(conditions)
   await tx.delete(mangaLanguage).where(eq(mangaLanguage.mangaId, mangaId))
   if (languages.length)
     await tx

@@ -75,6 +75,7 @@ import type {
 } from "./contract.js"
 import { apiError } from "../../shared/contract.js"
 import type { Database } from "../../db/client.js"
+import { readQueries } from "../../db/read-queries.js"
 import {
   chapter,
   chapterGroup,
@@ -764,9 +765,9 @@ async function latestChaptersByManga(
     .where(and(inArray(chapter.mangaId, mangaIds), readableChapter(visibility)))
     .orderBy(asc(chapter.mangaId), desc(chapter.publishedAt), desc(chapter.id))
   const chapterIds = rows.map(({ id }) => id)
-  const [groups, statistics] = await Promise.all([
-    groupsByChapter(database, chapterIds),
-    statisticsByChapter(database, chapterIds),
+  const [groups, statistics] = await readQueries(database, [
+    () => groupsByChapter(database, chapterIds),
+    () => statisticsByChapter(database, chapterIds),
   ])
 
   return new Map(
@@ -795,38 +796,43 @@ async function mangaCredits(
   const artists = new Map<string, MangaDetail["artists"]>()
   if (mangaIds.length === 0) return { tags, authors, artists }
 
-  const [tagRows, peopleRows] = await Promise.all([
-    database
-      .select({
-        mangaId: mangaTag.mangaId,
-        id: tag.id,
-        slug: tag.slug,
-        group: tag.group,
-        name: tag.name,
-      })
-      .from(mangaTag)
-      .innerJoin(tag, eq(tag.id, mangaTag.tagId))
-      .where(
-        and(inArray(mangaTag.mangaId, mangaIds), isNull(tag.moderationHiddenAt))
-      )
-      .orderBy(
-        asc(mangaTag.mangaId),
-        asc(tag.group),
-        asc(tag.name),
-        asc(tag.id)
-      ),
-    database
-      .select({
-        mangaId: mangaPerson.mangaId,
-        id: person.id,
-        slug: person.slug,
-        name: person.name,
-        role: mangaPerson.role,
-      })
-      .from(mangaPerson)
-      .innerJoin(person, eq(person.id, mangaPerson.personId))
-      .where(inArray(mangaPerson.mangaId, mangaIds))
-      .orderBy(asc(mangaPerson.mangaId), asc(person.name), asc(person.id)),
+  const [tagRows, peopleRows] = await readQueries(database, [
+    () =>
+      database
+        .select({
+          mangaId: mangaTag.mangaId,
+          id: tag.id,
+          slug: tag.slug,
+          group: tag.group,
+          name: tag.name,
+        })
+        .from(mangaTag)
+        .innerJoin(tag, eq(tag.id, mangaTag.tagId))
+        .where(
+          and(
+            inArray(mangaTag.mangaId, mangaIds),
+            isNull(tag.moderationHiddenAt)
+          )
+        )
+        .orderBy(
+          asc(mangaTag.mangaId),
+          asc(tag.group),
+          asc(tag.name),
+          asc(tag.id)
+        ),
+    () =>
+      database
+        .select({
+          mangaId: mangaPerson.mangaId,
+          id: person.id,
+          slug: person.slug,
+          name: person.name,
+          role: mangaPerson.role,
+        })
+        .from(mangaPerson)
+        .innerJoin(person, eq(person.id, mangaPerson.personId))
+        .where(inArray(mangaPerson.mangaId, mangaIds))
+        .orderBy(asc(mangaPerson.mangaId), asc(person.name), asc(person.id)),
   ])
 
   for (const { mangaId, ...item } of tagRows) {
@@ -1428,33 +1434,35 @@ async function loadMangaView(
   if (!row) return null
 
   const [credits, groupRows, languageRows, latestChapters, releases] =
-    await Promise.all([
-      mangaCredits(database, [id]),
-      database
-        .selectDistinct({
-          id: translationGroup.id,
-          slug: translationGroup.slug,
-          name: translationGroup.name,
-          avatarUrl: translationGroup.logo,
-        })
-        .from(mangaGroup)
-        .innerJoin(
-          translationGroup,
-          eq(translationGroup.id, mangaGroup.groupId)
-        )
-        .innerJoin(
-          translationGroupProfile,
-          eq(translationGroupProfile.organizationId, translationGroup.id)
-        )
-        .where(and(eq(mangaGroup.mangaId, id), publicGroup))
-        .orderBy(asc(translationGroup.name), asc(translationGroup.id)),
-      database
-        .select({ language: mangaLanguage.language })
-        .from(mangaLanguage)
-        .where(eq(mangaLanguage.mangaId, id))
-        .orderBy(asc(mangaLanguage.language)),
-      latestChaptersByManga(database, [id], visibility),
-      loadChapterReleases(database, id, visibility),
+    await readQueries(database, [
+      () => mangaCredits(database, [id]),
+      () =>
+        database
+          .selectDistinct({
+            id: translationGroup.id,
+            slug: translationGroup.slug,
+            name: translationGroup.name,
+            avatarUrl: translationGroup.logo,
+          })
+          .from(mangaGroup)
+          .innerJoin(
+            translationGroup,
+            eq(translationGroup.id, mangaGroup.groupId)
+          )
+          .innerJoin(
+            translationGroupProfile,
+            eq(translationGroupProfile.organizationId, translationGroup.id)
+          )
+          .where(and(eq(mangaGroup.mangaId, id), publicGroup))
+          .orderBy(asc(translationGroup.name), asc(translationGroup.id)),
+      () =>
+        database
+          .select({ language: mangaLanguage.language })
+          .from(mangaLanguage)
+          .where(eq(mangaLanguage.mangaId, id))
+          .orderBy(asc(mangaLanguage.language)),
+      () => latestChaptersByManga(database, [id], visibility),
+      () => loadChapterReleases(database, id, visibility),
     ])
   const languageCounts = new Map<string, number>()
   for (const r of releases)
@@ -1708,40 +1716,38 @@ async function loadChapterList(
   )
   const byVolume = sort === "volume"
   const positionVolume = byVolume ? chapterVolume : readingVolume
-  const [[totalRow], positions] = await Promise.all([
-    database
-      .select({
-        slots: countDistinct(
-          byVolume
-            ? sql`(${chapter.language}, ${chapter.readingKey}, ${positionVolume})`
-            : sql`(${chapter.language}, ${chapter.readingKey})`
-        ),
-        releases: count(),
-      })
-      .from(chapter)
-      .leftJoin(mangaVolume, eq(mangaVolume.id, chapter.volumeId))
-      .where(where),
-    database
-      .select({
-        readingKey: chapter.readingKey,
-        language: chapter.language,
-        number: chapter.number,
-        volume: positionVolume,
-        languageSlots: sql<number>`(count(*) OVER (PARTITION BY ${chapter.language}))::int`,
-      })
-      .from(chapter)
-      .leftJoin(mangaVolume, eq(mangaVolume.id, chapter.volumeId))
-      .where(where)
-      .groupBy(
-        chapter.readingKey,
-        chapter.language,
-        chapter.number,
-        positionVolume
-      )
-      .orderBy(...chapterPositionOrder(direction, sort))
-      .limit(limit)
-      .offset((page - 1) * limit),
-  ])
+  const [totalRow] = await database
+    .select({
+      slots: countDistinct(
+        byVolume
+          ? sql`(${chapter.language}, ${chapter.readingKey}, ${positionVolume})`
+          : sql`(${chapter.language}, ${chapter.readingKey})`
+      ),
+      releases: count(),
+    })
+    .from(chapter)
+    .leftJoin(mangaVolume, eq(mangaVolume.id, chapter.volumeId))
+    .where(where)
+  const positions = await database
+    .select({
+      readingKey: chapter.readingKey,
+      language: chapter.language,
+      number: chapter.number,
+      volume: positionVolume,
+      languageSlots: sql<number>`(count(*) OVER (PARTITION BY ${chapter.language}))::int`,
+    })
+    .from(chapter)
+    .leftJoin(mangaVolume, eq(mangaVolume.id, chapter.volumeId))
+    .where(where)
+    .groupBy(
+      chapter.readingKey,
+      chapter.language,
+      chapter.number,
+      positionVolume
+    )
+    .orderBy(...chapterPositionOrder(direction, sort))
+    .limit(limit)
+    .offset((page - 1) * limit)
   const rows = positions.length
     ? await loadChapterReleases(
         database,
@@ -1822,12 +1828,10 @@ async function loadChapterReleases(
     )
     .orderBy(asc(chapter.language), ...chapterAscending)
   const ids = rows.map((r) => r.id)
-  const [groups, statistics] = await Promise.all([
-    groupsByChapter(database, ids),
-    includeStatistics
-      ? statisticsByChapter(database, ids)
-      : Promise.resolve(new Map()),
-  ])
+  const groups = await groupsByChapter(database, ids)
+  const statistics = includeStatistics
+    ? await statisticsByChapter(database, ids)
+    : new Map<string, ChapterSummary["statistics"]>()
   return rows.map((r) => ({
     ...mapChapter(r, groups, statistics),
     readingKey: r.readingKey,
@@ -1939,22 +1943,19 @@ async function loadChapterDetail(
     .limit(1)
   if (!row) return null
 
-  const [pages, groups, statistics, navigation] = await Promise.all([
-    database
-      .select()
-      .from(chapterPage)
-      .where(eq(chapterPage.chapterId, id))
-      .orderBy(asc(chapterPage.position)),
-    groupsByChapter(database, [id]),
-    statisticsByChapter(database, [id]),
-    // ponytail: one manga/language in memory, use indexed neighbor-slot queries if this becomes a measured bottleneck.
-    loadChapterReleases(
-      database,
-      row.mangaId,
-      visibility,
-      eq(chapter.language, row.language)
-    ),
-  ])
+  const pages = await database
+    .select()
+    .from(chapterPage)
+    .where(eq(chapterPage.chapterId, id))
+    .orderBy(asc(chapterPage.position))
+  const groups = await groupsByChapter(database, [id])
+  const statistics = await statisticsByChapter(database, [id])
+  const navigation = await loadChapterReleases(
+    database,
+    row.mangaId,
+    visibility,
+    eq(chapter.language, row.language)
+  )
   const choices = chapterNavigation(navigation, id, row.numberingMode)
   const [replica] = imageServer2ReadEnabled
     ? await database

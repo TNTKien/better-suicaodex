@@ -14,6 +14,7 @@ import {
 import type { z } from "@hono/zod-openapi"
 import { parseISO } from "date-fns"
 import type { Database } from "../../db/client.js"
+import { readQueries } from "../../db/read-queries.js"
 import {
   avatarFrame,
   avatarFrameTopic,
@@ -99,19 +100,23 @@ export async function listShopFrames(
         ? eq(avatarFrame.topicId, input.topicId)
         : undefined
   )
-  const [[total], rows] = await Promise.all([
-    database.select({ value: count() }).from(avatarFrame).where(where),
-    database
-      .select({
-        row: avatarFrame,
-        topic: { id: avatarFrameTopic.id, name: avatarFrameTopic.name },
-      })
-      .from(avatarFrame)
-      .leftJoin(avatarFrameTopic, eq(avatarFrame.topicId, avatarFrameTopic.id))
-      .where(where)
-      .orderBy(desc(avatarFrame.createdAt), desc(avatarFrame.id))
-      .limit(input.limit)
-      .offset((input.page - 1) * input.limit),
+  const [[total], rows] = await readQueries(database, [
+    () => database.select({ value: count() }).from(avatarFrame).where(where),
+    () =>
+      database
+        .select({
+          row: avatarFrame,
+          topic: { id: avatarFrameTopic.id, name: avatarFrameTopic.name },
+        })
+        .from(avatarFrame)
+        .leftJoin(
+          avatarFrameTopic,
+          eq(avatarFrame.topicId, avatarFrameTopic.id)
+        )
+        .where(where)
+        .orderBy(desc(avatarFrame.createdAt), desc(avatarFrame.id))
+        .limit(input.limit)
+        .offset((input.page - 1) * input.limit),
   ])
   return {
     data: rows.map(({ row, topic }) =>

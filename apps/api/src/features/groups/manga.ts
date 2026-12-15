@@ -244,26 +244,24 @@ function searchTitle(input: MangaInput) {
 
 async function validateReferences(tx: GroupTransaction, input: MangaInput) {
   const people = [...new Set([...input.authorIds, ...input.artistIds])]
-  const [tagRows, personRows] = await Promise.all([
-    input.tagIds.length
-      ? tx
-          .select({ id: tag.id })
-          .from(tag)
-          .where(
-            and(inArray(tag.id, input.tagIds), isNull(tag.moderationHiddenAt))
-          )
-      : [],
-    people.length
-      ? tx
-          .select({ id: person.id })
-          .from(person)
-          .where(inArray(person.id, people))
-      : [],
-  ])
+  const tagRows = input.tagIds.length
+    ? await tx
+        .select({ id: tag.id })
+        .from(tag)
+        .where(
+          and(inArray(tag.id, input.tagIds), isNull(tag.moderationHiddenAt))
+        )
+    : []
   if (tagRows.length !== input.tagIds.length)
     groupFailure(400, "INVALID_REFERENCE", "One or more tags do not exist", [
       { path: "tagIds", message: "All tags must exist" },
     ])
+  const personRows = people.length
+    ? await tx
+        .select({ id: person.id })
+        .from(person)
+        .where(inArray(person.id, people))
+    : []
   if (personRows.length !== people.length)
     groupFailure(400, "INVALID_REFERENCE", "One or more people do not exist", [
       { path: "authorIds", message: "All authors and artists must exist" },
