@@ -16,7 +16,8 @@ import {
 
 export function useNotifications<T extends NotificationItem>(
   apiBaseUrl: string,
-  userId: string | null
+  userId: string | null,
+  allowGuest = false
 ) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -58,10 +59,10 @@ export function useNotifications<T extends NotificationItem>(
   const unreadCount = notifications.data?.meta.unreadCount ?? 0
 
   return {
-    open: Boolean(userId) && open,
+    open: (Boolean(userId) || allowGuest) && open,
     setOpen,
     onOpenChange: (nextOpen: boolean) => {
-      if (nextOpen && !userId) {
+      if (nextOpen && !userId && !allowGuest) {
         toast.add({
           type: "info",
           title: "Bạn cần đăng nhập để nhận thông báo",
@@ -69,7 +70,8 @@ export function useNotifications<T extends NotificationItem>(
         return
       }
       setOpen(nextOpen)
-      if (nextOpen && notifications.isStale) void notifications.refetch()
+      if (nextOpen && userId && notifications.isStale)
+        void notifications.refetch()
     },
     notifications,
     read,
