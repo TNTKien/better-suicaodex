@@ -91,6 +91,7 @@ import {
   chapterRequest as request,
   isClosedChapterUploadError,
   restartChapterUpload,
+  runChapterUploadQueue,
   uploadChapterPage as uploadPage,
 } from "./upload-client"
 
@@ -756,51 +757,43 @@ function ChapterForm({
       const selected = selectedPages.filter(
         (page): page is LocalPage & { file: File } => Boolean(page.file)
       )
-      for (let index = 0; index < selected.length; index += 3) {
-        const batch = selected.slice(index, index + 3)
-        for (const page of batch)
+      await runChapterUploadQueue(
+        selected,
+        async (page) => {
           updatePage(page.id, {
             attempted: true,
             error: undefined,
             progress: 0,
             status: "uploading",
           })
-        const results = await Promise.allSettled(
-          batch.map(async (page) => {
-            const uploaded = await uploadPage(
-              apiBaseUrl,
-              uploadPath +
-                "/" +
-                encodeURIComponent(uploadSession.id) +
-                "/pages",
-              page,
-              (progress) => updatePage(page.id, { progress })
-            )
-            updatePage(page.id, {
-              attempted: true,
-              error: undefined,
-              height: uploaded.height,
-              progress: 100,
-              status: "uploaded",
-              stored: true,
-              width: uploaded.width,
-            })
+          const uploaded = await uploadPage(
+            apiBaseUrl,
+            uploadPath + "/" + encodeURIComponent(uploadSession.id) + "/pages",
+            page,
+            (progress) => updatePage(page.id, { progress })
+          )
+          updatePage(page.id, {
+            attempted: true,
+            error: undefined,
+            height: uploaded.height,
+            progress: 100,
+            status: "uploaded",
+            stored: true,
+            width: uploaded.width,
           })
-        )
-        results.forEach((result, resultIndex) => {
-          if (result.status === "fulfilled") return
+        },
+        (page, error) => {
           failed += 1
-          const page = batch[resultIndex]!
           updatePage(page.id, {
             error:
-              result.reason instanceof Error
-                ? result.reason.message
+              error instanceof Error
+                ? error.message
                 : "Không thể tải trang lên.",
             progress: 0,
             status: "error",
           })
-        })
-      }
+        }
+      )
       await persistOrder(uploadSession)
       if (failed)
         toast.add({
