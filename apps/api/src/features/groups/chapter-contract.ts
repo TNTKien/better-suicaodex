@@ -10,14 +10,14 @@ import {
   TimestampSchema,
 } from "../../shared/contract.js"
 
-const decimal = z
+export const ChapterDecimalSchema = z
   .union([z.string(), z.number()])
   .transform(String)
   .pipe(z.string().regex(/^(?:0|[1-9]\d{0,6})(?:\.\d{1,3})?$/))
   .transform((value) =>
     value.includes(".") ? value.replace(/0+$/, "").replace(/\.$/, "") : value
   )
-const optionalDecimal = decimal.nullable().default(null)
+const optionalDecimal = ChapterDecimalSchema.nullable().default(null)
 const optionalTitle = z
   .string()
   .trim()

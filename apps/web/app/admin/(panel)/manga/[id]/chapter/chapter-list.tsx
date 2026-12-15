@@ -25,6 +25,7 @@ import {
 import { parseAsInteger, parseAsStringLiteral, useQueryStates } from "nuqs"
 
 import { MangaInformation } from "@/app/manage/manga/[mangaId]/chapters/manga-information"
+import { VolumeManager } from "@/app/manage/manga/[mangaId]/chapters/volume-manager"
 import { formatVietnamDateTimeInline } from "@/lib/date"
 import { loginHref } from "@/modules/account/api"
 import { useAccount } from "@/modules/account/provider"
@@ -230,6 +231,9 @@ export async function invalidateAdminChapterQueries(
   await Promise.all([
     queryClient.invalidateQueries({
       queryKey: adminChapterQueryKey(apiBaseUrl, mangaId),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["manga-management", apiBaseUrl, "admin", mangaId],
     }),
     queryClient.invalidateQueries({
       queryKey: ["account", apiBaseUrl, userId, "admin-mangas"],
@@ -577,6 +581,13 @@ export function AdminChapterList({ mangaId }: { mangaId: string }) {
     placeholderData: keepPreviousData,
     retry: false,
   })
+  const refreshAdminChapters = () =>
+    invalidateAdminChapterQueries(
+      queryClient,
+      account.apiBaseUrl,
+      account.user?.id,
+      mangaId
+    )
   const mutation = useMutation({
     retry: false,
     mutationFn: (input: ChapterActionInput) =>
@@ -599,12 +610,7 @@ export function AdminChapterList({ mangaId }: { mangaId: string }) {
         (query.moderation === "hidden" && Boolean(chapter.moderationHiddenAt))
       if (leavesFilter && chapters.data?.data.length === 1 && page > 1)
         await setQuery({ page: page - 1 })
-      await invalidateAdminChapterQueries(
-        queryClient,
-        account.apiBaseUrl,
-        account.user?.id,
-        mangaId
-      )
+      await refreshAdminChapters()
     },
   })
 
@@ -677,7 +683,7 @@ export function AdminChapterList({ mangaId }: { mangaId: string }) {
     <div className="flex min-w-0 flex-col gap-4">
       <MangaInformation manga={manga.data.data} />
 
-      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
         <Select
           items={publicationOptions}
           value={query.state}
@@ -720,8 +726,14 @@ export function AdminChapterList({ mangaId }: { mangaId: string }) {
             </SelectGroup>
           </SelectContent>
         </Select>
+        <VolumeManager
+          apiBaseUrl={account.apiBaseUrl}
+          groupId={manga.data.data.ownerGroup.id}
+          mangaId={mangaId}
+          userId={account.user?.id}
+          onSaved={refreshAdminChapters}
+        />
         <Button
-          className="sm:col-span-2 md:col-span-1"
           disabled={chapters.isFetching}
           onClick={() => void chapters.refetch()}
           variant="secondary"

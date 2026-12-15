@@ -39,6 +39,7 @@ import { isChapterPageUpload } from "./chapter.js"
 import * as routes from "./contract.js"
 import { isMangaCoverUpload, registerMangaCoverRoute } from "./cover.js"
 import { registerMangaRoutes } from "./manga.js"
+import { isChapterVolumeUpdate } from "./volume-contract.js"
 import {
   isGroupMediaUpload,
   registerGroupMediaRoutes,
@@ -99,6 +100,18 @@ export function registerGroupRoutes(
         413
       ),
   })
+  const volumeBodyLimit = bodyLimit({
+    maxSize: 256 * 1024,
+    onError: (c) =>
+      c.json(
+        apiError(
+          "PAYLOAD_TOO_LARGE",
+          "Volume requests must not exceed 256 KiB",
+          c.get("requestId")
+        ),
+        413
+      ),
+  })
   for (const path of [
     "/v1/me/groups",
     "/v1/contribution/groups",
@@ -125,7 +138,9 @@ export function registerGroupRoutes(
       isChapterPageUpload(c.req.method, c.req.path) ||
       isGroupMediaUpload(c.req.method, c.req.path)
         ? next()
-        : groupBodyLimit(c, next)
+        : isChapterVolumeUpdate(c.req.method, c.req.path)
+          ? volumeBodyLimit(c, next)
+          : groupBodyLimit(c, next)
     )
   }
 

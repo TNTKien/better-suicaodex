@@ -385,7 +385,7 @@ const chapterAscending = [
   asc(chapter.id),
 ] as const
 
-function chapterPositionOrder(
+export function chapterPositionOrder(
   direction: MangaChapterListQuery["direction"],
   sort: MangaChapterListQuery["sort"]
 ) {

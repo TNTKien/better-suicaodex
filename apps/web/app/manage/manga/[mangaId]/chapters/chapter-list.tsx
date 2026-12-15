@@ -65,6 +65,7 @@ import {
 import { toast } from "@workspace/ui/components/toast"
 
 import { MangaInformation } from "./manga-information"
+import { VolumeManager } from "./volume-manager"
 
 type ApiError = components["schemas"]["ApiError"]
 type Chapter = components["schemas"]["ChapterManagementSummary"]
@@ -609,6 +610,15 @@ export function ChapterList({ mangaId }: { mangaId: string }) {
           />
           Làm mới
         </Button>
+        {(isAdmin || canEdit) && (
+          <VolumeManager
+            key={`${account.user?.id}:${groupId}:${mangaId}`}
+            apiBaseUrl={account.apiBaseUrl}
+            groupId={groupId}
+            mangaId={mangaId}
+            userId={account.user?.id}
+          />
+        )}
         {canAdd ? (
           <Link
             className={buttonVariants({

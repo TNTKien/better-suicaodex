@@ -132,7 +132,10 @@ async function lockContent(tx: GroupTransaction) {
   )
 }
 
-function requirePermission(context: ChapterContext, action: ChapterAction) {
+export function requirePermission(
+  context: ChapterContext,
+  action: ChapterAction
+) {
   if (context.isAdmin) return
   if (action === "delete" && context.target?.ownerGroupId !== context.group.id)
     groupFailure(
@@ -151,7 +154,7 @@ function requirePermission(context: ChapterContext, action: ChapterAction) {
     groupFailure(403, "FORBIDDEN", `Chapter ${action} permission is required`)
 }
 
-function requireMangaAvailable(context: ChapterContext) {
+export function requireMangaAvailable(context: ChapterContext) {
   if (context.manga.moderationHiddenAt && !context.isAdmin)
     groupFailure(
       409,
@@ -172,7 +175,7 @@ function stale(version: number): never {
   ])
 }
 
-async function authorizeRead(
+export async function authorizeRead(
   tx: GroupTransaction,
   actor: string,
   groupId: string,
@@ -229,12 +232,12 @@ async function authorizeRead(
   return isAdmin
 }
 
-async function lockContext(
+export async function lockChapterParent(
   tx: GroupTransaction,
   actor: string,
   groupId: string,
   mangaId: string,
-  chapterId?: string
+  scope: "manga" | "chapters"
 ): Promise<ChapterContext> {
   await lockContent(tx)
   await requireActiveAccount(tx, actor)
@@ -253,7 +256,7 @@ async function lockContext(
     .where(and(eq(manga.id, mangaId), isNull(manga.deletedAt)))
     .for("update")
   if (!mangaTarget) groupFailure(404, "NOT_FOUND", "Manga not found")
-  if (!chapterId && !isAdmin) {
+  if (scope === "manga" && !isAdmin) {
     const [mangaMembership] = await tx
       .select({ groupId: mangaGroup.groupId })
       .from(mangaGroup)
@@ -267,7 +270,25 @@ async function lockContext(
   if (!isAdmin && !member)
     groupFailure(403, "FORBIDDEN", "Group membership is required")
 
-  if (!chapterId) return { group, isAdmin, manga: mangaTarget, member }
+  return { group, isAdmin, manga: mangaTarget, member }
+}
+
+async function lockContext(
+  tx: GroupTransaction,
+  actor: string,
+  groupId: string,
+  mangaId: string,
+  chapterId?: string
+): Promise<ChapterContext> {
+  const context = await lockChapterParent(
+    tx,
+    actor,
+    groupId,
+    mangaId,
+    chapterId ? "chapters" : "manga"
+  )
+  if (!chapterId) return context
+  const { isAdmin } = context
   const [target] = await tx
     .select()
     .from(chapter)
@@ -293,7 +314,7 @@ async function lockContext(
     .where(eq(chapterGroup.chapterId, chapterId))
   if (!isAdmin && !ownership.some((owner) => owner.groupId === groupId))
     groupFailure(404, "NOT_FOUND", "Chapter not found")
-  return { group, isAdmin, manga: mangaTarget, member, target }
+  return { ...context, target }
 }
 
 async function audit(
@@ -319,7 +340,7 @@ async function audit(
   })
 }
 
-async function resolveVolume(
+export async function resolveVolume(
   tx: GroupTransaction,
   mangaId: string,
   groupId: string,
