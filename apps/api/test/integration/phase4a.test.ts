@@ -14,6 +14,7 @@ import { and, count, eq, inArray } from "drizzle-orm"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
 
 import { createApp } from "../../src/app"
+import { createDatabase } from "../../src/db/client"
 import {
   chapter,
   chapterGroup,
@@ -502,6 +503,52 @@ describe.serial("Phase 4A public catalog", () => {
     )
     expect(readerBody.previous).toMatchObject({ number: "7.6" })
     expect(readerBody.next).toBeNull()
+  })
+
+  test("catalog transactions never overlap queries on one pg client", async () => {
+    const [sample] = await runtime.database
+      .select({ mangaId: chapter.mangaId, chapterId: chapter.id })
+      .from(chapter)
+      .where(eq(chapter.id, catalogChapterIds[0]!))
+    const { db, pool } = createDatabase(env.DATABASE_URL)
+    let peak = 0
+    pool.on("connect", (client) => {
+      let active = 0
+      // Measure pending queries directly. Deprecation warnings only fire once
+      // per process and pg can queue the first overlap without a warning.
+      client.query = new Proxy(client.query, {
+        async apply(query, receiver, args) {
+          peak = Math.max(peak, ++active)
+          try {
+            return await Reflect.apply(query, receiver, args)
+          } finally {
+            active--
+          }
+        },
+      })
+    })
+    try {
+      const catalog = createApp({
+        catalog: {
+          database: db,
+          cache: runtime.cache,
+          assetBaseUrl: env.ASSET_BASE_URL,
+        },
+        logger: noop,
+      })
+      for (const path of [
+        `/v1/manga/${sample!.mangaId}`,
+        `/v1/manga/${sample!.mangaId}/chapters`,
+        `/v1/manga/${sample!.mangaId}/reading-entry?position=first`,
+        `/v1/chapters/${sample!.chapterId}`,
+      ]) {
+        peak = 0
+        expect((await catalog.request(path)).status).toBe(200)
+        expect(peak).toBe(1)
+      }
+    } finally {
+      await pool.end()
+    }
   })
 
   test("marks reader chapters from long-strip manga", async () => {
