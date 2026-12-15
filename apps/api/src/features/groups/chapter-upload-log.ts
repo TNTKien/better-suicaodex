@@ -36,8 +36,9 @@ export function chapterPageUploadTrace(
     Math.max(0, Math.round(to - from))
   log("info", "chapter.upload_page_started", { ...fields })
   return {
-    annotate(next: Fields) {
-      Object.assign(fields, next)
+    annotate(next: Record<string, Fields[string] | undefined>) {
+      for (const [key, value] of Object.entries(next))
+        if (value !== undefined) fields[key] = value
     },
     stage(next: Stage) {
       const now = clock()

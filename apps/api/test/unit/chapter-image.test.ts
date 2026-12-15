@@ -3,6 +3,7 @@ import sharp from "sharp"
 
 import {
   ChapterImageError,
+  type ChapterImageDiagnostics,
   CHAPTER_PAGE_MAX_INPUT_BYTES,
   transformChapterPage,
 } from "../../src/features/groups/chapter-image"
@@ -20,6 +21,44 @@ const source = (width: number, height: number) =>
     .toBuffer()
 
 describe("chapter page transform", () => {
+  test("captures source metadata and separate timings, including decode failures", async () => {
+    const diagnostics: ChapterImageDiagnostics = {}
+    await transformChapterPage(await source(64, 96), { diagnostics })
+    expect(diagnostics).toMatchObject({
+      sourceFormat: "jpeg",
+      sourceWidth: 64,
+      sourceHeight: 96,
+    })
+    for (const time of [
+      diagnostics.queueWaitMs,
+      diagnostics.metadataMs,
+      diagnostics.encodeMs,
+    ])
+      expect(time).toBeGreaterThanOrEqual(0)
+    expect(diagnostics.transformFailureStage).toBeUndefined()
+
+    const failed: ChapterImageDiagnostics = {}
+    await expect(
+      transformChapterPage(new Uint8Array([0xff, 0xd8, 0xff]), {
+        diagnostics: failed,
+      })
+    ).rejects.toBeInstanceOf(ChapterImageError)
+    expect(failed.transformFailureStage).toBe("metadata")
+    expect(failed.metadataMs).toBeGreaterThanOrEqual(0)
+    expect(failed.encodeMs).toBeUndefined()
+  })
+  test("accepts double-page scans above 40 megapixels and resizes them", async () => {
+    const input = await source(8400, 6060)
+    expect(input.byteLength).toBeLessThan(CHAPTER_PAGE_MAX_INPUT_BYTES)
+
+    const result = await transformChapterPage(input)
+    expect(await sharp(result.data).metadata()).toMatchObject({
+      format: "webp",
+      width: 3327,
+      height: 2400,
+    })
+  })
+
   test("resizes normal pages by height and long strips by width", async () => {
     const normal = await transformChapterPage(await source(1500, 3000))
     expect({ width: normal.width, height: normal.height }).toEqual({
