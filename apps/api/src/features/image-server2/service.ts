@@ -11,6 +11,7 @@ import {
   moderationAction,
   type TikTokReplicaPage,
 } from "../../db/schema.js"
+import { tikTokChapterPngUrl } from "../../shared/tiktok-media.js"
 import {
   readableChapter,
   visibleManga,
@@ -98,7 +99,13 @@ export function readyReplicaUrls(
     !pages.every((page) => verifiedPage(job.pages[String(page.position)]))
   )
     return null
-  return pages.map((page) => job.pages[String(page.position)]!.url!)
+  return pages.map((page) => {
+    const copy = job.pages[String(page.position)]!
+    // Older verified PNGs still point at /obj/. Keep the stored checkpoint intact.
+    return copy.format === "png"
+      ? (tikTokChapterPngUrl(copy.url!) ?? copy.url!)
+      : copy.url!
+  })
 }
 
 async function lockReadable(

@@ -11,6 +11,7 @@ import {
   uploadReplicaPage,
 } from "../../src/features/image-server2/tiktok"
 import { parseImageServer2Env } from "../../src/shared/env"
+import { tikTokChapterPngUrl } from "../../src/shared/tiktok-media"
 import { validReplicaManifest } from "../../src/features/image-server2/service"
 
 test("replica manifests retain ordered source positions and reject ambiguous maps", () => {
@@ -52,8 +53,61 @@ const image = () =>
     .toBuffer()
 const page = { originalKey: "data/chapter/1.webp", width: 40, height: 80 }
 const cdn = "https://p21-ad-sg.ibyteimg.com/obj/tos-test/image"
+const uri = "tos-alisg-i-375lmtcpo0-sg/image"
+const direct = "https://p21-ad-sg.ibyteimg.com/obj/" + uri
+const lossless =
+  "https://p21-lp-sg.ibyteimg.com/" + uri + "~tplv-375lmtcpo0-resize:0:0.png"
+
+function mockUpload(
+  source: Buffer,
+  verify: (url: string, upload: Buffer) => Promise<Response>
+) {
+  let upload: Buffer
+  return {
+    assetBaseUrl: "https://assets.example/",
+    cookie: "secret",
+    csrfToken: "secret",
+    signal: new AbortController().signal,
+    fetcher: async (url: string | URL, init?: RequestInit) => {
+      if (url instanceof URL && url.hostname === "assets.example")
+        return new Response(source)
+      if (init?.method === "POST") {
+        const file = (init.body as FormData).get("file") as Blob
+        upload = Buffer.from(await file.arrayBuffer())
+        return Response.json({
+          code: 0,
+          message: "success",
+          data: {
+            uri: "obj/" + uri,
+            src: direct + "~tplv-375lmtcpo0.image",
+            directUrl: direct,
+          },
+        })
+      }
+      expect(init?.headers).toBeUndefined()
+      expect(init?.redirect).toBe("error")
+      return verify(String(url), upload)
+    },
+  }
+}
 
 describe("ordinary TikTok replicas", () => {
+  test("normalizes supported TikTok URLs once and leaves unknown paths alone", () => {
+    for (const url of [
+      direct,
+      direct + "?v=1",
+      direct + "~tplv-375lmtcpo0-resize:64:64.webp",
+      lossless,
+    ]) {
+      expect(tikTokChapterPngUrl(url)).toBe(lossless)
+    }
+    expect(tikTokChapterPngUrl(cdn)).toBeNull()
+    expect(tikTokChapterPngUrl(direct + "/bad%2Fpath")).toBeNull()
+    expect(
+      tikTokChapterPngUrl(direct.replace(".com/", ".com.evil.test/"))
+    ).toBeNull()
+  })
+
   test("allows only HTTPS TikTok media and contained S1 keys", () => {
     expect(isTikTokMediaUrl(cdn)).toBe(true)
     for (const url of [
@@ -229,8 +283,10 @@ describe("ordinary TikTok replicas", () => {
 
   test("CDN corruption and changed dimensions are never verified", async () => {
     const source = await image()
+    const { bytes: png } = await encodeReplica(source, page.width, page.height)
     for (const bytes of [
       Buffer.from("<html>blocked</html>"),
+      png.subarray(0, Math.floor(png.length * 0.75)),
       await sharp(source).resize(20, 40).png().toBuffer(),
     ]) {
       let calls = 0
@@ -300,11 +356,98 @@ describe("ordinary TikTok replicas", () => {
     expect(uploaded).toBe(false)
   })
 
-  test("rejects CDN re-encoding even when format and dimensions still match", async () => {
+  test("verifies and stores the full-size PNG even when TikTok repacks it", async () => {
+    const seen: string[] = []
+    let size = 0
+    const result = await uploadReplicaPage(
+      page,
+      mockUpload(await image(), async (url, upload) => {
+        seen.push(url)
+        const repacked = await sharp(upload)
+          .png({ compressionLevel: 0 })
+          .toBuffer()
+        expect(repacked.equals(upload)).toBe(false)
+        size = repacked.length
+        return new Response(repacked)
+      })
+    )
+    expect(seen).toEqual([lossless])
+    expect(result).toMatchObject({
+      url: lossless,
+      format: "png",
+      byteSize: size,
+    })
+  })
+
+  test("rejects a single changed color or alpha sample, JPEG substitution and rotation", async () => {
+    const source = await image()
+    const { bytes } = await encodeReplica(source, page.width, page.height)
+    const { data, info } = await sharp(bytes)
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const altered = async (channel: number) => {
+      const changed = Buffer.from(data)
+      changed[channel] = changed[channel]! ^ 1
+      return sharp(changed, { raw: info }).png().toBuffer()
+    }
+    for (const [body, code] of [
+      [await altered(0), "REPLICA_CONTENT_MISMATCH"],
+      [await altered(3), "REPLICA_CONTENT_MISMATCH"],
+      [await sharp(bytes).jpeg().toBuffer(), "REPLICA_CONTENT_MISMATCH"],
+      [
+        await sharp(bytes).withMetadata({ orientation: 6 }).png().toBuffer(),
+        "REPLICA_DIMENSIONS_MISMATCH",
+      ],
+    ] as const) {
+      const seen: string[] = []
+      await expect(
+        uploadReplicaPage(
+          page,
+          mockUpload(source, async (url) => {
+            seen.push(url)
+            return new Response(body)
+          })
+        )
+      ).rejects.toThrow(code)
+      expect(seen).toEqual([lossless])
+    }
+  })
+
+  test("JPEG uploads prefer direct delivery and verify PNG fallback against the uploaded JPEG", async () => {
+    const width = 2100
+    const height = 2100
+    const source = await sharp(randomBytes(width * height * 3), {
+      raw: { width, height, channels: 3 },
+    })
+      .png()
+      .toBuffer()
+    for (const useFallback of [false, true]) {
+      const seen: string[] = []
+      const result = await uploadReplicaPage(
+        { ...page, width, height },
+        mockUpload(source, async (url, upload) => {
+          seen.push(url)
+          if (url === direct)
+            return new Response(
+              useFallback
+                ? await sharp(upload).jpeg({ quality: 60 }).toBuffer()
+                : upload
+            )
+          return new Response(await sharp(upload).png().toBuffer())
+        })
+      )
+      expect(seen).toEqual(useFallback ? [direct, lossless] : [direct])
+      expect(result.url).toBe(useFallback ? lossless : direct)
+      expect(result.format).toBe(useFallback ? "png" : "jpeg")
+    }
+  }, 20_000)
+
+  test("rejects changed pixels on legacy URLs and prioritizes retryable errors", async () => {
     const source = await image()
     const encoded = await encodeReplica(source, page.width, page.height)
     const repacked = await sharp(encoded.bytes)
-      .png({ compressionLevel: 0 })
+      .negate({ alpha: false })
+      .png()
       .toBuffer()
     expect(repacked.equals(encoded.bytes)).toBe(false)
     const src = "https://p16-lp-sg.ibyteimg.com/tos-test/image~tplv-image.image"
