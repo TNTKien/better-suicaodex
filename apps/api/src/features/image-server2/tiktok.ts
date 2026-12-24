@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import {
   addSeconds,
   differenceInMilliseconds,
@@ -7,6 +8,10 @@ import {
 } from "date-fns"
 import { TZDate } from "@date-fns/tz"
 import sharp from "sharp"
+import {
+  parseTikTokMediaUrl,
+  tikTokChapterPngUrl,
+} from "../../shared/tiktok-media.js"
 
 const endpoint = "https://ads.tiktok.com/instant_page/api/v1/file/upload/"
 const directHost = "p21-ad-sg.ibyteimg.com"
@@ -27,22 +32,7 @@ export class ReplicaError extends Error {
 }
 
 export function isTikTokMediaUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > 4096) return false
-  try {
-    const url = new URL(value)
-    return (
-      url.protocol === "https:" &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      !url.hash &&
-      ["ibyteimg.com", "tiktokcdn.com"].some(
-        (host) => url.hostname === host || url.hostname.endsWith(`.${host}`)
-      )
-    )
-  } catch {
-    return false
-  }
+  return parseTikTokMediaUrl(value) !== null
 }
 
 export function sourceUrl(base: string, key: string) {
@@ -168,6 +158,12 @@ export async function encodeReplica(
   }
 }
 
+// Compare decoded pixels, including transparency, without retaining two raw pages.
+async function pixelDigest(image: ReturnType<typeof sharp>) {
+  const rgba = await image.toColourspace("srgb").ensureAlpha().raw().toBuffer()
+  return createHash("sha256").update(rgba).digest()
+}
+
 export async function uploadReplicaPage(
   page: { originalKey: string; width: number; height: number },
   options: {
@@ -229,20 +225,21 @@ export async function uploadReplicaPage(
     } catch {
       throw new ReplicaError("INVALID_UPLOAD_RESPONSE")
     }
+    const data = result?.data
     if (
       result?.code !== 0 ||
       result.message !== "success" ||
-      !isTikTokMediaUrl(result.data?.src)
+      !isTikTokMediaUrl(data?.src)
     ) {
       throw new ReplicaError("UPLOAD_REJECTED")
     }
-    const data = result.data!
+    const src = data.src
     let uri: string
     try {
       uri =
         typeof data.uri === "string"
           ? data.uri
-          : decodeURIComponent(new URL(data.src as string).pathname)
+          : decodeURIComponent(new URL(src).pathname)
               .replace(/^\/+/, "")
               .split("~")[0]!
     } catch {
@@ -255,34 +252,50 @@ export async function uploadReplicaPage(
     ) {
       throw new ReplicaError("INVALID_UPLOAD_RESPONSE")
     }
-    const direct = isTikTokMediaUrl(data.directUrl)
-      ? data.directUrl
-      : `https://${directHost}/obj/${uri.replace(/^obj\//, "")}`
-    // Both paths need anonymous GET/decode; neither a successful upload nor HEAD proves readability.
+    const objectUrl = `https://${directHost}/obj/${uri.replace(/^obj\//, "")}`
+    const direct = isTikTokMediaUrl(data.directUrl) ? data.directUrl : objectUrl
+    const pngUrl =
+      tikTokChapterPngUrl(objectUrl) ??
+      tikTokChapterPngUrl(direct) ??
+      tikTokChapterPngUrl(src)
+    // Verify the exact URL the reader will use. /obj/ may now return a lossy JPEG.
+    let candidates = [direct, src]
+    if (pngUrl)
+      candidates = encoded.format === "png" ? [pngUrl] : [direct, pngUrl, src]
+    let expectedPixels: Buffer | undefined
     let lastError: unknown
-    for (const url of [...new Set([direct, data.src as string])]) {
+    for (const url of new Set(candidates)) {
       try {
         const bytes = await request(fetcher, url, { signal }, maxSourceBytes)
-        const decoded = sharp(bytes, { limitInputPixels: maxPixels })
+        const decoded = sharp(bytes, {
+          limitInputPixels: maxPixels,
+          failOn: "warning",
+        })
         const meta = await decoded.metadata()
         if (
-          !["png", "jpeg", "webp"].includes(meta.format ?? "") ||
           meta.width !== page.width ||
           meta.height !== page.height ||
-          (meta.pages ?? 1) > 1
+          (meta.pages ?? 1) > 1 ||
+          (meta.orientation ?? 1) !== 1
         ) {
           throw new ReplicaError("REPLICA_DIMENSIONS_MISMATCH")
         }
-        await decoded.stats() // Decode all pixels to reject corrupt/truncated bodies.
-        // Live spike: TikTok's src URL can recompress JPEG despite identical dimensions.
-        // Compare with our encoded upload, not the canonical WebP (a different format).
-        if (!bytes.equals(encoded.bytes))
+        if (meta.format !== (url === pngUrl ? "png" : encoded.format))
           throw new ReplicaError("REPLICA_CONTENT_MISMATCH")
+        // TikTok can losslessly repack our upload. Compare against the encoded
+        // upload, since the JPEG fallback already differs from the S1 WebP.
+        if (!bytes.equals(encoded.bytes)) {
+          expectedPixels ??= await pixelDigest(
+            sharp(encoded.bytes, { limitInputPixels: maxPixels })
+          )
+          if (!expectedPixels.equals(await pixelDigest(decoded)))
+            throw new ReplicaError("REPLICA_CONTENT_MISMATCH")
+        }
         signal.throwIfAborted()
         return {
           uri,
           url,
-          format: meta.format!,
+          format: meta.format,
           byteSize: bytes.length,
           verifiedAt: formatISO(new Date()),
         }

@@ -321,9 +321,14 @@ describe.serial("TikTok durable replicas", () => {
         pagesVersion: number
         pages: { url: string; replicaUrl: string | null }[]
       }
+    const legacy = (position: string) => ({
+      ...uploaded(position),
+      uri: `tos-alisg-i-375lmtcpo0-sg/${position}`,
+      url: `https://p21-ad-sg.ibyteimg.com/obj/tos-alisg-i-375lmtcpo0-sg/${position}`,
+    })
     await checkpointReplica(deps, job, 0, {
       ...job.pages["0"]!,
-      ...uploaded("0"),
+      ...legacy("0"),
     })
     expect((await read(enabled)).pages.map((page) => page.replicaUrl)).toEqual([
       null,
@@ -331,15 +336,17 @@ describe.serial("TikTok durable replicas", () => {
     ])
     await checkpointReplica(deps, job, 1, {
       ...job.pages["1"]!,
-      ...uploaded("1"),
+      ...legacy("1"),
+      format: "jpeg",
     })
     await finishReplica(deps, job)
     const result = await read(enabled)
     expect(result.pagesVersion).toBe(1)
     expect(result.pages.map((page) => page.replicaUrl)).toEqual([
-      uploaded("0").url,
-      uploaded("1").url,
+      "https://p21-lp-sg.ibyteimg.com/tos-alisg-i-375lmtcpo0-sg/0~tplv-375lmtcpo0-resize:0:0.png",
+      legacy("1").url,
     ])
+    expect((await jobFor(job.chapterId)).pages["0"]!.url).toBe(legacy("0").url)
     expect(result.pages[0]!.url).toContain("https://assets.example/data/")
     expect((await read(disabled)).pages.map((page) => page.replicaUrl)).toEqual(
       [null, null]
