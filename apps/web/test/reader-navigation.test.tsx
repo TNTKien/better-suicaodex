@@ -7,7 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { subMilliseconds } from "date-fns"
 
 import type { ChapterDetail, ChapterSummary } from "../lib/api"
-import type { ReaderMode } from "../lib/reader"
+import { createReaderStore, type ReaderMode } from "../lib/reader"
+import type { BookControls } from "../modules/reading/book-reader"
 
 // Exercise the real reader handlers and shared dialog without browser automation.
 const react = { ...React }
@@ -108,14 +109,15 @@ mock.module("../modules/reading/local-history", () => ({
   useLocalReadingHistory: () => [{ chapterId: "alternate" }],
 }))
 let mode: ReaderMode = "classic"
+let chromeVisible = true
 let limitWidth = true
-let currentPage = 0
+let currentPage: number | null = null
 let readerReady = false
 mock.module("zustand", () => ({
   useStore: () => ({
     mode,
     limitWidth,
-    chromeVisible: true,
+    chromeVisible,
     currentPage,
     ready: readerReady,
     sheetOpen: false,
@@ -305,6 +307,7 @@ let releaseRequest: (() => void) | undefined
 const trigger = {} as HTMLElement
 let onKeyDown: (event: KeyboardEvent) => void
 globalThis.window = {
+  location: { hash: "" },
   addEventListener: (_type: string, handler: typeof onKeyDown) => {
     onKeyDown = handler
   },
@@ -371,6 +374,9 @@ type SettingsElement = React.ReactElement<{
   onCheckedChange?: (checked: boolean) => void
   onModeChange?: (mode: ReaderMode) => void
   onLimitWidthChange?: (limitWidth: boolean) => void
+  controlsRef?: React.RefObject<BookControls | null>
+  intro?: React.ReactNode
+  currentPage?: number | null
   ref?: React.Ref<HTMLElement>
   role?: string
   className?: string
@@ -398,11 +404,12 @@ const settingsProps = {
 }
 const classicSettings = settingsElements(ReaderModeDialog(settingsProps))
 const modeCards = classicSettings.filter((el) => el.type === "button")
-assert.equal(modeCards.length, 2, "Mode selection has no confirmation button")
+assert.equal(modeCards.length, 3, "Mode selection has no confirmation button")
 modeCards[1]!.props.onClick!()
+modeCards[2]!.props.onClick!()
 assert.deepEqual(
   selectedModes,
-  ["zen"],
+  ["zen", "book"],
   "Selecting a card immediately changes the mode"
 )
 assert.deepEqual(dialogOpenChanges, [], "Selecting a mode keeps settings open")
@@ -604,6 +611,11 @@ try {
   assert.match(longStripDialog, /role="dialog"/)
   assert.match(longStripDialog, /Giới hạn chiều rộng/)
   assert.doesNotMatch(longStripDialog, /Zen UI/)
+  assert.doesNotMatch(longStripDialog, /Book UI/)
+  const previousMode = mode
+  settingsElements(readerTree).find((el) => el.props.onLimitWidthChange)!.props
+    .onModeChange!("book")
+  assert.equal(mode, previousMode, "Long strips cannot switch to Book")
   closeDialog!()
   render()
 
@@ -667,6 +679,33 @@ try {
     "Zen to Classic must position page 5 without waiting for dialog dismissal"
   )
   assert.equal(currentPage, 4)
+  settings().props.onModeChange!("book")
+  assert.match(render(), /Book UI/)
+  assert.equal(key("ArrowLeft"), false, "Settings block book navigation")
+  assert.equal(mode, "book")
+  closeDialog!()
+  render()
+  const book = settingsElements(readerTree).find((el) => el.props.controlsRef)!
+  assert.equal(
+    book.props.currentPage,
+    4,
+    "Book opens at the current source page"
+  )
+  const turns: (number | string)[] = []
+  book.props.controlsRef!.current = {
+    turn: (delta) => turns.push(delta),
+    start: () => turns.push("start"),
+  }
+  assert.ok(key("ArrowLeft"))
+  assert.ok(key("ArrowRight"))
+  assert.ok(key("t"))
+  assert.deepEqual(turns, [1, -1, "start"])
+  controls.find((c) => c["aria-label"] === "Cài đặt reader")!.onClick!(
+    {} as React.MouseEvent<HTMLButtonElement>
+  )
+  render()
+  settings().props.onModeChange!("classic")
+  render()
   closeDialog!()
   render()
 
@@ -761,6 +800,79 @@ try {
   assert.match(render(), /Truyện chưa có chapter nào/)
   closeDialog!()
   render()
+
+  for (const readerMode of ["classic", "zen", "book"] as const) {
+    mode = readerMode
+    const toolbar = () =>
+      render().match(/<nav[^>]*aria-label="Điều khiển reader"[^>]*>/)?.[0] ?? ""
+    chromeVisible = false
+    assert.match(
+      toolbar(),
+      /translate-y-\[calc\(100%\+var\(--controls-bottom\)\)\]/
+    )
+    chromeVisible = true
+    const shown = toolbar()
+    assert.match(shown, /transition-transform/)
+    assert.doesNotMatch(shown, /translate-y-|transition-opacity/)
+  }
+
+  // A fresh chapter opens the intro, while a link to page 1 opens the image.
+  mode = "book"
+  const openBook = (hash: string) => {
+    hooks.length = 0
+    window.location.hash = hash
+    const store = createReaderStore()
+    store.getState().hydrate(chapter.id, chapter.pages.length)
+    currentPage = store.getState().currentPage
+    render()
+    return settingsElements(readerTree).find((el) => el.props.controlsRef)!
+      .props
+  }
+  assert.equal(openBook("#page-1").currentPage, 0)
+  const fresh = openBook("")
+  assert.equal(fresh.currentPage, null)
+  const { default: BookReader } = await import("../modules/reading/book-reader")
+  const renderBook = (
+    initialStage: "intro" | "page",
+    chromeVisible: boolean
+  ) => {
+    hooks.length = 0
+    cursor = 0
+    return renderToStaticMarkup(
+      <BookReader
+        chapter={chapter}
+        chromeVisible={chromeVisible}
+        controlsRef={null}
+        currentPage={initialStage === "intro" ? null : 0}
+        intro={fresh.intro}
+        end={null}
+        onPageChange={() => {}}
+        onPageSeen={() => {}}
+        toggleChrome={() => {}}
+      />
+    )
+  }
+  const intro = renderBook("intro", true)
+  assert.match(intro, /href="\/manga\/manga\/manga"/)
+  assert.match(intro, /<h1[^>]*>[^<]*10/)
+  assert.match(intro, /Bắt đầu đọc/)
+  const withChrome = renderBook("page", true)
+  const withoutChrome = renderBook("page", false)
+  assert.doesNotMatch(withChrome, /Bắt đầu đọc/)
+  assert.match(withChrome, /Thông tin chương/)
+  assert.match(
+    withoutChrome,
+    /translate-y-\[calc\(100%\+var\(--controls-bottom\)\)\]/
+  )
+  assert.doesNotMatch(withChrome, /transition-opacity|translate-y-/)
+  const bookFrame = (html: string) =>
+    html.match(/<main[^>]*><div[^>]*><div[^>]*>/)?.[0]
+  assert.ok(bookFrame(withChrome))
+  assert.equal(
+    bookFrame(withChrome),
+    bookFrame(withoutChrome),
+    "Controls must overlay the book without changing its layout"
+  )
 } finally {
   globalThis.fetch = originalFetch
   if (originalWindow) globalThis.window = originalWindow

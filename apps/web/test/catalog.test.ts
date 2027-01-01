@@ -228,6 +228,8 @@ assert.deepEqual(zenPreloadIndexes(10, 5), [6, 7, 4])
 assert.deepEqual(zenPreloadIndexes(3, 0), [1, 2])
 assert.equal(resolveReaderMode("zen", true), "classic")
 assert.equal(resolveReaderMode("zen", false), "zen")
+assert.equal(resolveReaderMode("book", true), "classic")
+assert.equal(resolveReaderMode("book", false), "book")
 assert.equal(zenPageWidth(1800, 1000), "min(100vw, 180dvh)")
 assert.equal(zenPageWidth(1000, 1800), undefined)
 assert.equal(
@@ -250,13 +252,28 @@ assert.equal(readerStore.getState().currentPage, 9)
 
 const originalWindow = globalThis.window
 const preferences = new Map<string, string>()
+const historyState = { route: "chapter" }
+const readerLocation = {
+  pathname: "/chapter/test",
+  search: "?ref=list",
+  hash: "#page-4",
+}
 globalThis.window = {
   localStorage: {
     getItem: (key: string) => preferences.get(key) ?? null,
     setItem: (key: string, value: string) => preferences.set(key, value),
     removeItem: (key: string) => preferences.delete(key),
   },
-  location: { hash: "#page-4" },
+  location: readerLocation,
+  history: {
+    state: historyState,
+    replaceState: (state: unknown, _: string, url: string) => {
+      const next = new URL(url, "https://example.test")
+      assert.equal(state, historyState)
+      assert.equal(next.pathname + next.search, "/chapter/test?ref=list")
+      readerLocation.hash = next.hash
+    },
+  },
 } as unknown as Window & typeof globalThis
 try {
   const key = "redive:reader:preferences:v1"
@@ -282,6 +299,40 @@ try {
     mode: "zen",
     limitWidth: true,
   })
+  reloaded.getState().setMode("book")
+  const bookReader = createReaderStore()
+  bookReader.getState().hydrate("chapter", 10)
+  assert.equal(bookReader.getState().mode, "book")
+  assert.equal(bookReader.getState().currentPage, 3)
+  for (const mode of ["classic", "zen", "book"] as const) {
+    preferences.set(key, JSON.stringify({ mode }))
+    readerLocation.hash = ""
+    const store = createReaderStore()
+    const { hydrate, setCurrentPage } = store.getState()
+    hydrate("chapter", 10)
+    assert.equal(store.getState().currentPage, null)
+    assert.equal(
+      readerLocation.hash,
+      "",
+      `${mode} introduction has no page hash`
+    )
+    setCurrentPage("chapter", 10, 0)
+    assert.equal(readerLocation.hash, "#page-1")
+    const linked = createReaderStore()
+    linked.getState().hydrate("chapter", 10)
+    assert.equal(linked.getState().currentPage, 0)
+    setCurrentPage("chapter", 10, 1)
+    assert.equal(readerLocation.hash, "#page-2")
+    setCurrentPage("chapter", 10, null)
+    assert.equal(
+      readerLocation.hash,
+      "",
+      "Returning to the intro clears the page hash"
+    )
+    readerLocation.hash = "#comments"
+    hydrate("chapter", 10)
+    assert.equal(readerLocation.hash, "#comments")
+  }
   preferences.set(key, JSON.stringify({ mode: "classic", limitWidth: "false" }))
   const invalidWidth = createReaderStore()
   invalidWidth.getState().hydrate("chapter", 10)

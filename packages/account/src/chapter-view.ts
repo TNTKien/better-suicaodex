@@ -30,7 +30,7 @@ export function useChapterView({
   apiBaseUrl: string
   chapterId: string
   currentPage: number
-  mode: "classic" | "zen"
+  mode: "classic" | "zen" | "book"
   pageCount: number
   pagesRef: RefObject<HTMLDivElement | null>
   ready: boolean
@@ -196,4 +196,7 @@ export function useChapterView({
   useEffect(() => {
     if (ready && mode === "zen" && activePage) markPageSeen(currentPage)
   }, [activePage, currentPage, markPageSeen, mode, ready])
+
+  // Book reports the source pages in a settled spread, not the faces being animated.
+  return markPageSeen
 }

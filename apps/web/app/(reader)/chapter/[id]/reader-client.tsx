@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter } from "@bprogress/next/app"
 import {
@@ -42,6 +43,7 @@ import {
   type ReaderMode,
 } from "@/lib/reader"
 import { CommentSection } from "@/modules/comments/comment-section"
+import type { BookControls } from "@/modules/reading/book-reader"
 import { useChapterView } from "@/modules/reading/use-chapter-view"
 import { useReaderProgress } from "@/modules/reading/use-reader-progress"
 import { ChapterReleaseDialog } from "@/modules/reading/chapter-release-dialog"
@@ -84,6 +86,58 @@ import { cn } from "@workspace/ui/lib/utils"
 type ChapterDetail = components["schemas"]["ChapterDetail"]
 type ZenStage = "end" | "intro" | "page"
 
+const BookReader = dynamic(() => import("@/modules/reading/book-reader"), {
+  ssr: false,
+  loading: () => (
+    <main className="grid h-dvh place-items-center">
+      <Spinner aria-label="Đang mở sách" />
+    </main>
+  ),
+})
+const readerModes = [
+  {
+    value: "classic",
+    label: "Classic UI",
+    icon: GalleryVerticalIcon,
+    description: (
+      <>
+        Cuộn dọc kiểu truyền thống, đi đâu cũng có.
+        <br />
+        Cổ điển, tôn trọng.
+      </>
+    ),
+  },
+  {
+    value: "zen",
+    label: "Zen UI",
+    icon: GalleryHorizontalIcon,
+    description: (
+      <>
+        Đọc từng trang, click 2 cạnh hoặc dùng phím mũi tên ngang để chuyển
+        trang.
+        <br />
+        Hiện đại, độc lạ.
+      </>
+    ),
+  },
+  {
+    value: "book",
+    label: "Book UI",
+    icon: BookOpenIcon,
+    description: (
+      <>
+        Lật trang như đọc truyện giấy, cũng có thể dùng phím mũi tên.
+        <br />
+        Dở hơi (?!), nhưng vui.
+      </>
+    ),
+  },
+] as const
+
+function availableModes(isLongStrip: boolean) {
+  return isLongStrip ? readerModes.slice(0, 1) : readerModes
+}
+
 const chapterHref = (id: string) => `/chapter/${id}`
 const readerConfirmedKey = "redive:reader:ui-confirmed:v1"
 // ponytail: ChapterDetail has no reading-direction metadata; add it to the API before supporting LTR titles.
@@ -100,10 +154,6 @@ function ReaderModePicker({
   onHelp: () => void
   onModeChange: (mode: ReaderMode) => void
 }) {
-  const modes: readonly ReaderMode[] = isLongStrip
-    ? ["classic"]
-    : ["classic", "zen"]
-
   return (
     <div className="flex items-center gap-2">
       <div
@@ -111,22 +161,22 @@ function ReaderModePicker({
         className="flex overflow-hidden rounded-md border border-border bg-muted/50"
         role="group"
       >
-        {modes.map((value) => (
+        {availableModes(isLongStrip).map(({ value, label }) => (
           <Button
             aria-pressed={mode === value}
-            className="w-28 rounded-none border-0"
+            className="rounded-none border-0 px-2 sm:w-28"
             key={value}
             onClick={() => onModeChange(value)}
             size="sm"
             variant={mode === value ? "default" : "secondary"}
           >
-            {value === "classic" ? "Classic UI" : "Zen UI"}
+            {label}
           </Button>
         ))}
       </div>
       {isLongStrip ? null : (
         <Button
-          aria-label="Giới thiệu hai giao diện đọc"
+          aria-label="Giới thiệu các giao diện đọc"
           className="rounded-full"
           onClick={onHelp}
           size="icon-sm"
@@ -161,61 +211,39 @@ export function ReaderModeDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl"
         finalFocus={finalFocus}
       >
         <DialogHeader>
           <DialogTitle>Chọn giao diện đọc</DialogTitle>
           <DialogDescription>
-            Thấy quen không? Đúng rồi đấy, giao diện này được &quot;ăn cắp&quot;
-            từ Cứu Truyện
+            Click vào giữa trang truyện để ẩn/hiện thanh công cụ.
           </DialogDescription>
         </DialogHeader>
-        <div className={cn("grid gap-3", !isLongStrip && "sm:grid-cols-2")}>
-          <button
-            aria-pressed={mode === "classic"}
-            className={cn(
-              "rounded-xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              mode === "classic"
-                ? "border-primary bg-primary/10"
-                : "border-border hover:bg-muted"
-            )}
-            onClick={() => onModeChange("classic")}
-            type="button"
-          >
-            <GalleryVerticalIcon className="mb-4 size-7" />
-            <span className="block font-heading text-lg font-semibold">
-              Classic UI
-            </span>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Cuộn dọc kiểu truyền thống, đi đâu cũng có.
-              <br />
-              Cổ điển, tôn trọng.
-            </span>
-          </button>
-          {isLongStrip ? null : (
-            <button
-              aria-pressed={mode === "zen"}
-              className={cn(
-                "rounded-xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                mode === "zen"
-                  ? "border-primary bg-primary/10"
-                  : "border-border hover:bg-muted"
-              )}
-              onClick={() => onModeChange("zen")}
-              type="button"
-            >
-              <GalleryHorizontalIcon className="mb-4 size-7" />
-              <span className="block font-heading text-lg font-semibold">
-                Zen UI
-              </span>
-              <span className="mt-1 block text-sm text-muted-foreground">
-                Đọc từng trang, chạm 2 cạnh hoặc dùng phím mũi tên ngang để
-                chuyển trang.
-                <br />
-                Hiện đại, độc lạ.
-              </span>
-            </button>
+        <div className={cn("grid gap-3", !isLongStrip && "sm:grid-cols-3")}>
+          {availableModes(isLongStrip).map(
+            ({ value, label, icon: Icon, description }) => (
+              <button
+                key={value}
+                aria-pressed={mode === value}
+                className={cn(
+                  "flex flex-col rounded-xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  mode === value
+                    ? "border-primary bg-primary/10"
+                    : "border-border hover:bg-muted"
+                )}
+                onClick={() => onModeChange(value)}
+                type="button"
+              >
+                <Icon className="mb-4 size-7" />
+                <span className="block font-heading text-lg font-semibold">
+                  {label}
+                </span>
+                <span className="mt-1 block text-sm text-muted-foreground">
+                  {description}
+                </span>
+              </button>
+            )
           )}
         </div>
         {mode === "classic" ? (
@@ -287,7 +315,6 @@ function ReaderIntro({
   onNavigate,
   onAdjacentChapter,
   loadingDirection,
-  zen = false,
 }: {
   chapter: ChapterDetail
   mode: ReaderMode
@@ -299,13 +326,12 @@ function ReaderIntro({
     trigger: HTMLElement
   ) => void
   loadingDirection: ChapterNavigationDirection | null
-  zen?: boolean
 }) {
   return (
     <section
       className={cn(
         "mx-auto flex w-full max-w-screen-sm flex-col px-2",
-        zen && "h-full max-w-screen-md overflow-y-auto pt-12"
+        mode !== "classic" && "h-full max-w-screen-md overflow-y-auto pt-12"
       )}
     >
       <div className="flex justify-center">
@@ -465,6 +491,7 @@ export function ReaderClient({
 }) {
   const isMobile = useIsMobile()
   const router = useRouter()
+  const classicIntroRef = useRef<HTMLDivElement>(null)
   const classicPagesRef = useRef<HTMLDivElement>(null)
   const settingsButtonRef = useRef<HTMLButtonElement>(null)
   const widthAnchorRef = useRef<{
@@ -473,9 +500,8 @@ export function ReaderClient({
     viewportY: number
   } | null>(null)
   const zenRef = useRef<HTMLDivElement>(null)
-  const initialPageHashRef = useRef(false)
-  const restoreClassicRef = useRef(false)
-  const zenInitialTargetRef = useRef<"intro" | "page" | null>(null)
+  const bookControlsRef = useRef<BookControls>(null)
+  const restoreClassicRef = useRef(true)
   const zenInitializedRef = useRef(false)
   const zenStageRef = useRef<ZenStage>("intro")
   const [chapterDialogOpen, setChapterDialogOpen] = useState(false)
@@ -485,7 +511,7 @@ export function ReaderClient({
   const [readerStore] = useState(createReaderStore)
   const {
     chromeVisible,
-    currentPage,
+    currentPage: activePage,
     hydrate,
     limitWidth,
     mode: preferredMode,
@@ -511,19 +537,15 @@ export function ReaderClient({
     )
 
   const pageCount = chapter.pages.length
+  const currentPage = activePage ?? 0
   const mode = resolveReaderMode(preferredMode, chapter.manga.isLongStrip)
-
-  useEffect(() => {
-    initialPageHashRef.current = /^#page-\d+$/.test(window.location.hash)
-    restoreClassicRef.current = initialPageHashRef.current
-  }, [])
 
   const { flush: flushProgress } = useReaderProgress({
     chapter,
     hydrate,
     ready,
   })
-  useChapterView({
+  const markPageSeen = useChapterView({
     activePage: mode === "classic" || zenStage === "page",
     apiBaseUrl,
     chapterId: chapter.id,
@@ -598,16 +620,19 @@ export function ReaderClient({
 
   useLayoutEffect(() => {
     if (!ready) return
+    if (mode !== "zen") zenInitializedRef.current = false
     if (
       mode === "classic" &&
       (widthAnchorRef.current || restoreClassicRef.current)
     ) {
-      restoreClassicPosition()
-    } else if (mode === "zen" && zenInitialTargetRef.current === "page") {
-      scrollZenTarget(currentPage, "instant")
+      if (activePage === null) restoreClassicRef.current = false
+      else restoreClassicPosition()
+    } else if (mode === "zen" && !zenInitializedRef.current) {
+      zenInitializedRef.current = true
+      scrollZenTarget(activePage ?? "intro", "instant")
     }
   }, [
-    currentPage,
+    activePage,
     limitWidth,
     mode,
     ready,
@@ -617,29 +642,46 @@ export function ReaderClient({
 
   useEffect(() => {
     if (!ready || mode !== "classic" || helpOpen) return
+    const intro = classicIntroRef.current
     const nodes =
       classicPagesRef.current?.querySelectorAll<HTMLElement>(
         "[data-reader-page]"
       )
-    if (!nodes?.length) return
+    if (!intro || !nodes?.length) return
+    // A tall viewport can show page one behind the intro. Track the intro
+    // separately until its bottom passes the sticky header.
+    let showingIntro = readerStore.getState().currentPage === null
+    let centeredPage = readerStore.getState().currentPage ?? 0
+    const introObserver = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry || widthAnchorRef.current || restoreClassicRef.current)
+          return
+        if (showingIntro === entry.isIntersecting) return
+        showingIntro = entry.isIntersecting
+        if (showingIntro) centeredPage = 0
+        setReaderPage(chapter.id, pageCount, showingIntro ? null : centeredPage)
+      },
+      { rootMargin: "-48px 0px 0px" }
+    )
+    introObserver.observe(intro)
     const observer = new IntersectionObserver(
       (entries) => {
         if (widthAnchorRef.current || restoreClassicRef.current) return
         const visible = entries
           .filter(({ isIntersecting }) => isIntersecting)
           .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
-        if (visible)
-          setReaderPage(
-            chapter.id,
-            pageCount,
-            Number(visible.target.getAttribute("data-reader-page"))
-          )
+        if (!visible) return
+        centeredPage = Number(visible.target.getAttribute("data-reader-page"))
+        if (!showingIntro) setReaderPage(chapter.id, pageCount, centeredPage)
       },
       { rootMargin: "-50% 0px -49%", threshold: 0 }
     )
     nodes.forEach((node) => observer.observe(node))
-    return () => observer.disconnect()
-  }, [chapter.id, helpOpen, mode, pageCount, ready, setReaderPage])
+    return () => {
+      introObserver.disconnect()
+      observer.disconnect()
+    }
+  }, [chapter.id, helpOpen, mode, pageCount, readerStore, ready, setReaderPage])
 
   useEffect(() => {
     if (!ready || mode !== "classic" || helpOpen) return
@@ -696,6 +738,7 @@ export function ReaderClient({
         >
         zenStageRef.current = nextStage
         setZenStage(nextStage)
+        if (nextStage === "intro") setReaderPage(chapter.id, pageCount, null)
         setChromeVisible(true)
       },
       { root, threshold: [0, 0.25, 0.5, 0.75] }
@@ -713,24 +756,6 @@ export function ReaderClient({
     setReaderPage,
   ])
 
-  useEffect(() => {
-    if (!ready) return
-    if (mode !== "zen") {
-      zenInitializedRef.current = false
-      return
-    }
-    if (helpOpen || zenInitializedRef.current) return
-    zenInitializedRef.current = true
-    const target =
-      zenInitialTargetRef.current ??
-      (initialPageHashRef.current ? "page" : "intro")
-    zenInitialTargetRef.current = null
-    const frame = requestAnimationFrame(() =>
-      scrollZenTarget(target === "page" ? currentPage : target, "auto")
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [currentPage, helpOpen, mode, ready, scrollZenTarget])
-
   const moveZenPage = useCallback(
     (delta: -1 | 1) => {
       const stage = zenStageRef.current
@@ -742,7 +767,7 @@ export function ReaderClient({
         if (delta === -1) scrollZenTarget(pageCount - 1)
         return
       }
-      const page = readerStore.getState().currentPage + delta
+      const page = (readerStore.getState().currentPage ?? 0) + delta
       scrollZenTarget(page < 0 ? "intro" : page >= pageCount ? "end" : page)
     },
     [pageCount, readerStore, scrollZenTarget]
@@ -765,6 +790,10 @@ export function ReaderClient({
   }, [mode, moveZenPage])
 
   const scrollToStart = useCallback(() => {
+    if (mode === "book") {
+      bookControlsRef.current?.start()
+      return
+    }
     if (mode === "zen") {
       scrollZenTarget("intro")
       return
@@ -793,12 +822,14 @@ export function ReaderClient({
       if (event.key.toLowerCase() === "t") {
         event.preventDefault()
         scrollToStart()
-      } else if (mode === "zen" && event.key === "ArrowLeft") {
+      } else if (
+        mode !== "classic" &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
         event.preventDefault()
-        moveZenPage(1)
-      } else if (mode === "zen" && event.key === "ArrowRight") {
-        event.preventDefault()
-        moveZenPage(-1)
+        const delta = event.key === "ArrowLeft" ? 1 : -1
+        if (mode === "book") bookControlsRef.current?.turn(delta)
+        else moveZenPage(delta)
       } else if (
         event.key === "PageUp" &&
         canNavigateChapter(chapter.navigation.next)
@@ -829,14 +860,14 @@ export function ReaderClient({
   ])
 
   function changeMode(nextMode: ReaderMode) {
-    if (chapter.manga.isLongStrip && nextMode === "zen") return
+    if (chapter.manga.isLongStrip && nextMode !== "classic") return
     if (nextMode === mode) return
     widthAnchorRef.current = null
-    if (nextMode === "classic") restoreClassicRef.current = true
-    else {
-      zenInitialTargetRef.current = "page"
-      zenStageRef.current = "page"
-      setZenStage("page")
+    if (nextMode === "classic") restoreClassicRef.current = activePage !== null
+    else if (nextMode === "zen") {
+      const stage = activePage === null ? "intro" : "page"
+      zenStageRef.current = stage
+      setZenStage(stage)
     }
     setChromeVisible(true)
     setMode(nextMode)
@@ -853,7 +884,7 @@ export function ReaderClient({
 
   function changeWidthLimit(nextLimit: boolean) {
     if (mode !== "classic") return
-    if (!widthAnchorRef.current) {
+    if (activePage !== null && !widthAnchorRef.current) {
       const node = classicPagesRef.current?.querySelector<HTMLElement>(
         `[data-reader-page="${currentPage}"]`
       )
@@ -901,20 +932,37 @@ export function ReaderClient({
     !helpOpen &&
     !sheetOpen &&
     !navigationChoice
-  const controlsClass = controlsVisible
-    ? "opacity-100"
-    : "pointer-events-none opacity-0"
   const onNavigate = () => void flushProgress(true)
-  const progress = pageCount ? ((currentPage + 1) / pageCount) * 100 : 0
-  const leftDirection = mode === "zen" ? "next" : "previous"
-  const rightDirection = mode === "zen" ? "previous" : "next"
+  const progress =
+    pageCount && activePage !== null ? ((activePage + 1) / pageCount) * 100 : 0
+  const leftDirection = mode === "classic" ? "previous" : "next"
+  const rightDirection = mode === "classic" ? "next" : "previous"
+  const chapterIntro = (
+    <ReaderIntro
+      chapter={chapter}
+      mode={mode}
+      onHelp={() => setHelpOpen(true)}
+      onModeChange={changeMode}
+      onNavigate={onNavigate}
+      onAdjacentChapter={openAdjacentChapter}
+      loadingDirection={loadingDirection}
+    />
+  )
+  const chapterEnd = (
+    <ZenEnd
+      chapter={chapter}
+      onNavigate={onNavigate}
+      onAdjacentChapter={openAdjacentChapter}
+      loadingDirection={loadingDirection}
+    />
+  )
 
   return (
     <article className="min-h-dvh bg-background text-foreground">
       <div
         className={cn(
           "top-0 z-40 transition-transform duration-200 motion-reduce:transition-none",
-          mode === "zen" ? "fixed inset-x-0" : "sticky",
+          mode === "classic" ? "sticky" : "fixed inset-x-0",
           !controlsVisible && "-translate-y-full"
         )}
       >
@@ -933,16 +981,10 @@ export function ReaderClient({
         </Empty>
       ) : mode === "classic" ? (
         <main className="my-12">
-          <ReaderIntro
-            chapter={chapter}
-            mode={mode}
-            onHelp={() => setHelpOpen(true)}
-            onModeChange={changeMode}
-            onNavigate={onNavigate}
-            onAdjacentChapter={openAdjacentChapter}
-            loadingDirection={loadingDirection}
-          />
-          <div className="mt-12" ref={classicPagesRef} role="list">
+          <div className="pb-12" ref={classicIntroRef}>
+            {chapterIntro}
+          </div>
+          <div ref={classicPagesRef} role="list">
             {chapter.pages.map((page, index) => (
               <div
                 className={cn(
@@ -980,6 +1022,18 @@ export function ReaderClient({
             loadingDirection={loadingDirection}
           />
         </main>
+      ) : mode === "book" ? (
+        <BookReader
+          chapter={chapter}
+          chromeVisible={controlsVisible}
+          controlsRef={bookControlsRef}
+          currentPage={activePage}
+          intro={chapterIntro}
+          end={chapterEnd}
+          onPageChange={(page) => setReaderPage(chapter.id, pageCount, page)}
+          onPageSeen={markPageSeen}
+          toggleChrome={toggleChrome}
+        />
       ) : (
         <main className="relative h-dvh overflow-hidden select-none">
           <div
@@ -997,16 +1051,7 @@ export function ReaderClient({
               className="h-dvh w-[90vw] shrink-0 snap-center pt-16 pb-10 md:pt-12 lg:w-[70vw]"
               data-zen-stage="intro"
             >
-              <ReaderIntro
-                chapter={chapter}
-                mode={mode}
-                onHelp={() => setHelpOpen(true)}
-                onModeChange={changeMode}
-                onNavigate={onNavigate}
-                onAdjacentChapter={openAdjacentChapter}
-                loadingDirection={loadingDirection}
-                zen
-              />
+              {chapterIntro}
             </div>
             {chapter.pages.map((page, index) => {
               const active = zenStage === "page" && currentPage === index
@@ -1047,12 +1092,7 @@ export function ReaderClient({
               className="h-dvh w-[90vw] shrink-0 snap-center pt-16 pb-10 md:pt-12 lg:w-[70vw]"
               data-zen-stage="end"
             >
-              <ZenEnd
-                chapter={chapter}
-                onNavigate={onNavigate}
-                onAdjacentChapter={openAdjacentChapter}
-                loadingDirection={loadingDirection}
-              />
+              {chapterEnd}
             </div>
             <div
               aria-hidden="true"
@@ -1093,9 +1133,11 @@ export function ReaderClient({
 
       <nav
         aria-label="Điều khiển reader"
+        inert={!controlsVisible}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-40 flex min-h-11 overflow-hidden border-t border-border bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md transition-opacity duration-200 motion-reduce:transition-none md:inset-x-auto md:bottom-5 md:left-10 md:min-h-10 md:w-[min(32rem,calc(100vw-5rem))] md:rounded-md md:border md:pb-0",
-          controlsClass
+          "fixed inset-x-0 bottom-(--controls-bottom) z-40 flex min-h-11 overflow-hidden border-t border-border bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md transition-transform duration-200 [--controls-bottom:0px] motion-reduce:transition-none md:inset-x-auto md:left-10 md:min-h-10 md:w-[min(32rem,calc(100vw-5rem))] md:rounded-md md:border md:pb-0 md:[--controls-bottom:1.25rem]",
+          !controlsVisible &&
+            "pointer-events-none translate-y-[calc(100%+var(--controls-bottom))]"
         )}
       >
         <Button
@@ -1108,7 +1150,7 @@ export function ReaderClient({
           <MessagesSquareIcon />
         </Button>
         <Button
-          aria-label={mode === "zen" ? "Chương sau" : "Chương trước"}
+          aria-label={leftDirection === "next" ? "Chương sau" : "Chương trước"}
           className="size-11 rounded-none md:size-10"
           aria-busy={loadingDirection === leftDirection}
           disabled={
@@ -1145,7 +1187,7 @@ export function ReaderClient({
           </span>
         </Button>
         <Button
-          aria-label={mode === "zen" ? "Chương trước" : "Chương sau"}
+          aria-label={rightDirection === "next" ? "Chương sau" : "Chương trước"}
           className="size-11 rounded-none md:size-10"
           aria-busy={loadingDirection === rightDirection}
           disabled={

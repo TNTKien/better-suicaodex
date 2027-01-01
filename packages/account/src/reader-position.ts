@@ -7,13 +7,17 @@ export function readerPageFromHash(hash: string, pageCount: number) {
   return clampReaderPage(Number.isInteger(page) ? page : 0, pageCount)
 }
 
-export function saveReaderPage(pageCount: number, currentPage: number) {
+export function saveReaderPage(pageCount: number, currentPage: number | null) {
   if (typeof window === "undefined" || pageCount === 0) return
   try {
+    const { pathname, search, hash } = window.location
+    if (currentPage === null && !/^#page-\d+$/.test(hash)) return
+    const target = currentPage === null ? "" : `#page-${currentPage + 1}`
+    if (hash === target) return
     window.history.replaceState(
       window.history.state,
       "",
-      `${window.location.pathname}${window.location.search}#page-${currentPage + 1}`
+      `${pathname}${search}${target}`
     )
   } catch {
     return
