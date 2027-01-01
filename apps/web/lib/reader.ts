@@ -7,10 +7,11 @@ import {
 
 export { readerImageSource } from "@workspace/catalog/images"
 
-export type ReaderMode = "classic" | "zen"
+export type ReaderMode = "classic" | "zen" | "book"
 type ReaderState = {
   chromeVisible: boolean
-  currentPage: number
+  // The chapter introduction has no image index. The first image is index 0.
+  currentPage: number | null
   limitWidth: boolean
   mode: ReaderMode
   ready: boolean
@@ -20,7 +21,11 @@ type ReaderState = {
 type ReaderStore = ReaderState & {
   hydrate: (chapterId: string, pageCount: number) => number
   setChromeVisible: (visible: boolean) => void
-  setCurrentPage: (chapterId: string, pageCount: number, page: number) => void
+  setCurrentPage: (
+    chapterId: string,
+    pageCount: number,
+    page: number | null
+  ) => void
   setLimitWidth: (limitWidth: boolean) => void
   setMode: (mode: ReaderMode) => void
   setSheetOpen: (open: boolean) => void
@@ -31,7 +36,7 @@ const preferencesKey = "redive:reader:preferences:v1"
 const defaultMode: ReaderMode = "classic"
 const initialState: ReaderState = {
   chromeVisible: true,
-  currentPage: 0,
+  currentPage: null,
   limitWidth: true,
   mode: defaultMode,
   ready: false,
@@ -47,9 +52,11 @@ function readPreferences(
       : {}
   return {
     mode:
-      stored.mode === "zen" || stored.mode === "single-page"
-        ? "zen"
-        : "classic",
+      stored.mode === "zen" || stored.mode === "book"
+        ? stored.mode
+        : stored.mode === "single-page"
+          ? "zen"
+          : "classic",
     limitWidth:
       typeof stored.limitWidth === "boolean" ? stored.limitWidth : true,
   }
@@ -77,11 +84,14 @@ export function createReaderStore() {
   return createStore<ReaderStore>((set, get) => ({
     ...initialState,
     hydrate: (_chapterId, pageCount) => {
-      let currentPage = 0
+      let currentPage: number | null = null
       let mode = defaultMode
       let limitWidth = true
 
       if (typeof window !== "undefined") {
+        const hash = window.location.hash
+        if (pageCount > 0 && /^#page-\d+$/.test(hash))
+          currentPage = readerPageFromHash(hash, pageCount)
         try {
           const preferences = window.localStorage.getItem(preferencesKey)
           const stored = preferences
@@ -89,7 +99,6 @@ export function createReaderStore() {
             : { mode: defaultBrowserMode(), limitWidth: true }
           mode = stored.mode
           limitWidth = stored.limitWidth
-          currentPage = readerPageFromHash(window.location.hash, pageCount)
         } catch {
           try {
             window.localStorage.removeItem(preferencesKey)
@@ -99,14 +108,14 @@ export function createReaderStore() {
         }
       }
 
-      currentPage = clampPage(currentPage, pageCount)
       set({ currentPage, mode, limitWidth, ready: true })
-      saveCurrentPage(pageCount, currentPage)
-      return currentPage
+      if (currentPage !== null) saveCurrentPage(pageCount, currentPage)
+      return currentPage ?? 0
     },
     setChromeVisible: (chromeVisible) => set({ chromeVisible }),
     setCurrentPage: (_chapterId, pageCount, page) => {
-      const currentPage = clampPage(page, pageCount)
+      const currentPage = page === null ? null : clampPage(page, pageCount)
+      if (get().currentPage === currentPage) return
       set({ currentPage })
       saveCurrentPage(pageCount, currentPage)
     },
